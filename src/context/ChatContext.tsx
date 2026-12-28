@@ -1,13 +1,15 @@
-import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from "react";
+import { toast } from "sonner";
 import type { ChatMessage, Project } from "@/data/mockData";
 import { isSupabaseConfigured } from "@/lib/supabase";
-import { getChatMessages, sendChatMessage, subscribeToProjectChat } from "@/services/chatService";
+import * as chat from "@/services/chatService";
 import { useAuth } from "@/context/AuthContext";
 
 interface DMConversation {
     memberId: string;
     messages: ChatMessage[];
     minimized: boolean;
+    unread: number;
 }
 
 interface GroupChatWindow {
@@ -15,7 +17,6 @@ interface GroupChatWindow {
     projectName: string;
     messages: ChatMessage[];
     minimized: boolean;
-    loaded: boolean;
 }
 
 interface ChatContextValue {
@@ -24,157 +25,154 @@ interface ChatContextValue {
     openDM: (memberId: string) => void;
     closeDM: (memberId: string) => void;
     toggleMinimizeDM: (memberId: string) => void;
-    sendDM: (memberId: string, authorId: string, text: string) => void;
+    sendDM: (memberId: string, text: string) => Promise<void>;
     openGroupChat: (project: Project) => void;
     closeGroupChat: (projectId: string) => void;
     toggleMinimizeGroup: (projectId: string) => void;
-    sendGroupMessage: (projectId: string, authorId: string, text: string) => Promise<void>;
+    sendGroupMessage: (projectId: string, text: string) => Promise<void>;
 }
 
 const ChatContext = createContext<ChatContextValue | null>(null);
 
+const newMessage = (authorId: string, text: string): ChatMessage => ({
+    id: crypto.randomUUID(), authorId, text, timestamp: new Date(),
+});
+
+/**
+ * Adds messages without repeating any. The same message can arrive twice: once
+ * as the reply to sending or loading, and once as a live update.
+ */
+function merge(current: ChatMessage[], incoming: ChatMessage[], withoutId?: string): ChatMessage[] {
+    const byId = new Map(current.filter((m) => m.id !== withoutId).map((m) => [m.id, m]));
+    for (const message of incoming) byId.set(message.id, message);
+    return [...byId.values()].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
+}
+
+const showError = (what: string) => (error: Error) => { toast.error(`${what} ${error.message}`); };
+
 export function ChatProvider({ children }: { children: ReactNode }) {
-    const { allMembers } = useAuth();
+    const { currentUser, everyone, refreshMembers } = useAuth();
+    const myId = currentUser?.id ?? "";
     const [dms, setDMs] = useState<Record<string, DMConversation>>({});
     const [groupChats, setGroupChats] = useState<Record<string, GroupChatWindow>>({});
 
-    // ── DM helpers (always in-memory / local only) ──────────────────────────────
-    const openDM = (memberId: string) => {
-        setDMs((prev) => ({
-            ...prev,
-            [memberId]: prev[memberId]
-                ? { ...prev[memberId], minimized: false }
-                : { memberId, messages: [], minimized: false },
-        }));
-    };
+    // Lets live updates see the current windows and people.
+    const dmsRef = useRef(dms);
+    dmsRef.current = dms;
+    const everyoneRef = useRef(everyone);
+    everyoneRef.current = everyone;
+
+    const patchDM = useCallback((memberId: string, change: (dm: DMConversation) => Partial<DMConversation>) => {
+        setDMs((prev) => {
+            const dm = prev[memberId] ?? { memberId, messages: [], minimized: true, unread: 0 };
+            return { ...prev, [memberId]: { ...dm, ...change(dm) } };
+        });
+    }, []);
+
+    const patchGroup = useCallback((projectId: string, change: (gc: GroupChatWindow) => Partial<GroupChatWindow>) => {
+        setGroupChats((prev) =>
+            prev[projectId] ? { ...prev, [projectId]: { ...prev[projectId], ...change(prev[projectId]) } } : prev
+        );
+    }, []);
+
+    // ── Direct messages ─────────────────────────────────────────────────────────
+    const loadDM = useCallback(async (memberId: string) => {
+        const messages = await chat.getDirectMessages(memberId);
+        patchDM(memberId, (dm) => ({ messages: merge(dm.messages, messages) }));
+    }, [patchDM]);
+
+    const openDM = useCallback((memberId: string) => {
+        patchDM(memberId, () => ({ minimized: false, unread: 0 }));
+        if (!isSupabaseConfigured) return;
+        loadDM(memberId)
+            .then(() => chat.markRead(memberId, myId))
+            .catch(showError("Couldn't load this chat."));
+    }, [patchDM, loadDM, myId]);
 
     const closeDM = (memberId: string) =>
         setDMs((prev) => { const n = { ...prev }; delete n[memberId]; return n; });
 
-    const toggleMinimizeDM = (memberId: string) =>
-        setDMs((prev) => ({
-            ...prev,
-            [memberId]: { ...prev[memberId], minimized: !prev[memberId]?.minimized },
-        }));
-
-    const sendDM = (memberId: string, authorId: string, text: string) => {
-        const msg: ChatMessage = { id: crypto.randomUUID(), authorId, text, timestamp: new Date() };
-        setDMs((prev) => ({
-            ...prev,
-            [memberId]: {
-                ...(prev[memberId] ?? { memberId, minimized: false }),
-                messages: [...(prev[memberId]?.messages ?? []), msg],
-            },
-        }));
+    const toggleMinimizeDM = (memberId: string) => {
+        if (dms[memberId]?.minimized) openDM(memberId);
+        else patchDM(memberId, () => ({ minimized: true }));
     };
 
-    // ── Group chat — backed by Supabase when configured ─────────────────────────
-    const openGroupChat = useCallback(async (project: Project) => {
-        // Open the window immediately (unminimized)
-        setGroupChats((prev) => ({
-            ...prev,
-            [project.id]: prev[project.id]
-                ? { ...prev[project.id], minimized: false }
-                : { projectId: project.id, projectName: project.name, messages: [], minimized: false, loaded: false },
-        }));
+    // Show what arrived while away, then listen for new messages. They wait in a
+    // minimized window with a count, so they never cover what someone is doing.
+    useEffect(() => {
+        if (!isSupabaseConfigured || !myId) return;
 
-        // Load history from Supabase if not yet loaded
-        if (!isSupabaseConfigured) return;
+        chat.getUnreadCounts(myId)
+            .then((counts) => Object.entries(counts).forEach(([senderId, unread]) => patchDM(senderId, () => ({ unread }))))
+            .catch(showError("Couldn't check for new messages."));
 
-        setGroupChats((prev) => {
-            if (prev[project.id]?.loaded) return prev;
-            return prev; // will load below
+        return chat.subscribeToDirectMessages(myId, (msg) => {
+            // The sender may have joined after this page was opened.
+            if (!everyoneRef.current.some((m) => m.id === msg.authorId)) refreshMembers().catch(() => { /* shown after a reload */ });
+            const reading = dmsRef.current[msg.authorId]?.minimized === false;
+            patchDM(msg.authorId, (dm) => ({
+                messages: merge(dm.messages, [msg]),
+                unread: reading ? 0 : dm.unread + 1,
+            }));
+            if (reading) chat.markRead(msg.authorId, myId).catch(() => { /* tried again when next opened */ });
         });
+    }, [myId, patchDM, refreshMembers]);
 
-        const membersMap = new Map(allMembers.map((m) => [m.id, m]));
-        const history = await getChatMessages(project.id);
+    const sendDM = async (memberId: string, text: string) => {
+        const draft = newMessage(myId, text);
+        patchDM(memberId, (dm) => ({ messages: [...dm.messages, draft] }));
+        if (!isSupabaseConfigured) return;
+        try {
+            const saved = await chat.sendDirectMessage(myId, memberId, text);
+            patchDM(memberId, (dm) => ({ messages: merge(dm.messages, [saved], draft.id) }));
+        } catch (error) {
+            patchDM(memberId, (dm) => ({ messages: merge(dm.messages, [], draft.id) }));
+            showError("Message not sent.")(error as Error);
+        }
+    };
 
+    // ── Group chat ──────────────────────────────────────────────────────────────
+    const openGroupChat = useCallback((project: Project) => {
         setGroupChats((prev) => ({
             ...prev,
             [project.id]: {
-                ...(prev[project.id] ?? { projectId: project.id, projectName: project.name, minimized: false }),
-                messages: history,
-                loaded: true,
+                ...(prev[project.id] ?? { projectId: project.id, projectName: project.name, messages: [] }),
+                minimized: false,
             },
         }));
-
-        // Subscribe to realtime if this is the first time we open this chat
-        // (subscription cleanup is handled in the useEffect below)
-    }, [allMembers]);
-
-    // ── Realtime subscription for open group chats ──────────────────────────────
-    useEffect(() => {
         if (!isSupabaseConfigured) return;
+        chat.getChatMessages(project.id)
+            .then((messages) => patchGroup(project.id, (gc) => ({ messages: merge(gc.messages, messages) })))
+            .catch(showError("Couldn't load this chat."));
+    }, [patchGroup]);
 
-        const openProjectIds = Object.keys(groupChats);
-        if (openProjectIds.length === 0) return;
-
-        const membersMap = new Map(allMembers.map((m) => [m.id, m]));
-
-        const unsubs = openProjectIds.map((projectId) =>
-            subscribeToProjectChat(projectId, membersMap, (msg) => {
-                setGroupChats((prev) => {
-                    const gc = prev[projectId];
-                    if (!gc) return prev;
-                    // Avoid duplicate (may arrive via both sendChatMessage and realtime)
-                    if (gc.messages.some((m) => m.id === msg.id)) return prev;
-                    return {
-                        ...prev,
-                        [projectId]: { ...gc, messages: [...gc.messages, msg] },
-                    };
-                });
-            })
+    const openProjectIds = Object.keys(groupChats).sort().join(",");
+    useEffect(() => {
+        if (!isSupabaseConfigured || !openProjectIds) return;
+        const stops = openProjectIds.split(",").map((projectId) =>
+            chat.subscribeToProjectChat(projectId, (msg) =>
+                patchGroup(projectId, (gc) => ({ messages: merge(gc.messages, [msg]) }))
+            )
         );
-
-        return () => unsubs.forEach((fn) => fn());
-    }, [Object.keys(groupChats).join(","), allMembers]);
+        return () => stops.forEach((stop) => stop());
+    }, [openProjectIds, patchGroup]);
 
     const closeGroupChat = (projectId: string) =>
         setGroupChats((prev) => { const n = { ...prev }; delete n[projectId]; return n; });
 
     const toggleMinimizeGroup = (projectId: string) =>
-        setGroupChats((prev) => ({
-            ...prev,
-            [projectId]: { ...prev[projectId], minimized: !prev[projectId]?.minimized },
-        }));
+        patchGroup(projectId, (gc) => ({ minimized: !gc.minimized }));
 
-    const sendGroupMessage = async (projectId: string, authorId: string, text: string) => {
-        if (!isSupabaseConfigured) {
-            // Mock: add locally
-            const msg: ChatMessage = { id: crypto.randomUUID(), authorId, text, timestamp: new Date() };
-            setGroupChats((prev) => ({
-                ...prev,
-                [projectId]: {
-                    ...(prev[projectId] ?? { projectId, projectName: projectId, minimized: false, loaded: true }),
-                    messages: [...(prev[projectId]?.messages ?? []), msg],
-                },
-            }));
-            return;
-        }
-
-        // Optimistic: add immediately with a temp id
-        const tempId = `temp-${crypto.randomUUID()}`;
-        const optimistic: ChatMessage = { id: tempId, authorId, text, timestamp: new Date() };
-        setGroupChats((prev) => ({
-            ...prev,
-            [projectId]: {
-                ...(prev[projectId] ?? { projectId, projectName: projectId, minimized: false, loaded: true }),
-                messages: [...(prev[projectId]?.messages ?? []), optimistic],
-            },
-        }));
-
-        const saved = await sendChatMessage(projectId, authorId, text);
-        if (saved) {
-            // Replace the temp message with the real one
-            setGroupChats((prev) => ({
-                ...prev,
-                [projectId]: {
-                    ...prev[projectId],
-                    messages: prev[projectId].messages.map((m) =>
-                        m.id === tempId ? saved : m
-                    ),
-                },
-            }));
+    const sendGroupMessage = async (projectId: string, text: string) => {
+        const draft = newMessage(myId, text);
+        patchGroup(projectId, (gc) => ({ messages: [...gc.messages, draft] }));
+        if (!isSupabaseConfigured) return;
+        try {
+            const saved = await chat.sendChatMessage(projectId, myId, text);
+            patchGroup(projectId, (gc) => ({ messages: merge(gc.messages, [saved], draft.id) }));
+        } catch (error) {
+            patchGroup(projectId, (gc) => ({ messages: merge(gc.messages, [], draft.id) }));
+            showError("Message not sent.")(error as Error);
         }
     };
 

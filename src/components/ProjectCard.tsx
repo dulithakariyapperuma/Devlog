@@ -3,13 +3,15 @@ import { format } from "date-fns";
 import {
     CalendarRange, CheckCircle2, Zap, Layers, ArrowRight, Pencil, Trash2,
 } from "lucide-react";
-import { teamMembers, type Project } from "@/data/mockData";
+import type { Project } from "@/data/mockData";
+import { useAuth } from "@/context/AuthContext";
 import ProjectFormModal from "./ProjectFormModal";
 import {
     AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
     AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
     AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { avatarColor } from "@/lib/avatar";
 
 interface Props {
     project: Project;
@@ -27,21 +29,14 @@ const CARD_ACCENTS = [
     "from-sky-500/20 to-blue-500/10",
 ];
 const CARD_DOTS = ["bg-violet-500", "bg-emerald-500", "bg-rose-500", "bg-amber-500", "bg-sky-500"];
-const AVATAR_COLORS = [
-    "from-violet-500 to-indigo-500",
-    "from-emerald-500 to-teal-500",
-    "from-rose-500 to-pink-500",
-    "from-amber-500 to-orange-500",
-    "from-sky-500 to-blue-500",
-];
-
 export default function ProjectCard({ project, index, onView, onEdit, onDelete }: Props) {
+    const { allMembers } = useAuth();
     const [editOpen, setEditOpen] = useState(false);
 
     const resolvedCount = project.entries.filter((e) => e.status === "resolved").length;
     const inProgressCount = project.entries.filter((e) => e.status === "in-progress").length;
     const isCompleted = project.status === "completed";
-    const assignedMembers = teamMembers.filter((m) => project.memberIds.includes(m.id));
+    const assignedMembers = allMembers.filter((m) => project.memberIds.includes(m.id));
 
     return (
         <>
@@ -99,7 +94,7 @@ export default function ProjectCard({ project, index, onView, onEdit, onDelete }
                                     <div
                                         key={m.id}
                                         title={m.name}
-                                        className={`h-7 w-7 rounded-full bg-gradient-to-br ${AVATAR_COLORS[parseInt(m.id) % AVATAR_COLORS.length]} flex items-center justify-center text-[9px] font-bold text-white border-2 border-card`}
+                                        className={`h-7 w-7 rounded-full bg-gradient-to-br ${avatarColor(m.id)} flex items-center justify-center text-[9px] font-bold text-white border-2 border-card`}
                                     >
                                         {m.avatar}
                                     </div>

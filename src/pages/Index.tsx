@@ -18,6 +18,7 @@ import {
 } from "@/data/mockData";
 import { ArrowLeft, CheckCircle2, Zap, ChevronDown, Trash2, MessageCircle } from "lucide-react";
 import { format } from "date-fns";
+import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { useChat } from "@/context/ChatContext";
 import {
@@ -40,7 +41,7 @@ import { subscribeToProjectEntries } from "@/services/chatService";
 type NavItem = "feed" | "projects" | "solutions" | "search" | "team" | "qa";
 
 const Index = () => {
-  const { currentUser, allMembers } = useAuth();
+  const { currentUser, office, allMembers, everyone } = useAuth();
   const { openGroupChat } = useChat();
 
   const [activeNav, setActiveNav] = useState<NavItem>("projects");
@@ -48,10 +49,8 @@ const Index = () => {
   const [projects, setProjects] = useState<Project[]>(
     isSupabaseConfigured ? [] : initialProjects
   );
-  const [activeProject, setActiveProject] = useState<Project | null>(null);
-  const [feedProjectId, setFeedProjectId] = useState<string>(
-    isSupabaseConfigured ? "" : (initialProjects[0]?.id ?? "")
-  );
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [feedProjectId, setFeedProjectId] = useState<string>("");
   const [feedDropdownOpen, setFeedDropdownOpen] = useState(false);
   const [bugReports, setBugReports] = useState<BugReport[]>(
     isSupabaseConfigured ? [] : initialBugReports
@@ -61,44 +60,50 @@ const Index = () => {
   const openBugCount = bugReports.filter((b) => b.status === "open").length;
   const onlineCount = allMembers.filter((m) => m.status === "online").length;
 
-  // ── Build a members lookup map ───────────────────────────────────────────────
-  const membersMap = useMemo(
-    () => new Map(allMembers.map((m) => [m.id, m])),
-    [allMembers]
-  );
+  // Always read the open project from the list, so live updates reach it too.
+  const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
+  const feedProject = projects.find((p) => p.id === feedProjectId) ?? projects[0] ?? null;
 
-  // ── Initial data load from Supabase ─────────────────────────────────────────
-  const loadData = useCallback(async () => {
-    if (!isSupabaseConfigured || !currentUser) return;
-    setDataLoading(true);
-    const [fetchedProjects, fetchedBugs] = await Promise.all([
-      getProjects(membersMap),
-      getBugReports(),
-    ]);
-    setProjects(fetchedProjects);
-    setBugReports(fetchedBugs);
-    if (fetchedProjects.length > 0 && !feedProjectId) {
-      setFeedProjectId(fetchedProjects[0].id);
-    }
-    setDataLoading(false);
-  }, [currentUser, membersMap, feedProjectId]);
+  // Includes people who have left, so their entries still show a name.
+  const membersMap = useMemo(() => new Map(everyone.map((m) => [m.id, m])), [everyone]);
 
+  // ── Loading and live updates ─────────────────────────────────────────────────
+  const refreshProjects = useCallback(async () => {
+    setProjects(await getProjects(membersMap));
+  }, [membersMap]);
+
+  const userId = currentUser?.id;
+  const officeId = office?.id;
   useEffect(() => {
-    loadData();
+    if (!isSupabaseConfigured) return;
+    Promise.all([refreshProjects(), getBugReports().then(setBugReports)])
+      .catch((e: Error) => toast.error(`Couldn't load your workspace. ${e.message}`))
+      .finally(() => setDataLoading(false));
+    // Load once per person and office, not each time a profile detail changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser]);
+  }, [userId, officeId]);
 
-  // ── Real-time subscription: refresh entries when any project changes ─────────
+  const projectIds = projects.map((p) => p.id).sort().join(",");
   useEffect(() => {
-    if (!isSupabaseConfigured || projects.length === 0) return;
-    const unsubs = projects.map((p) =>
-      subscribeToProjectEntries(p.id, async () => {
-        const refreshed = await getProjects(membersMap);
-        setProjects(refreshed);
-      })
-    );
-    return () => unsubs.forEach((fn) => fn());
-  }, [projects.length, membersMap]); // re-subscribe when project list changes
+    if (!isSupabaseConfigured || !projectIds) return;
+    const refresh = () => { refreshProjects().catch(() => { /* the next change tries again */ }); };
+    const stops = projectIds.split(",").map((id) => subscribeToProjectEntries(id, refresh));
+    return () => stops.forEach((stop) => stop());
+  }, [projectIds, refreshProjects]);
+
+  /**
+   * Changes show on screen straight away and are saved in the background.
+   * If saving fails, say so and go back to what the database has.
+   */
+  const save = async (what: string, action: () => Promise<void>) => {
+    if (!isSupabaseConfigured) return;
+    try {
+      await action();
+    } catch (e) {
+      toast.error(`Couldn't ${what}. ${(e as Error).message}`);
+      await refreshProjects().catch(() => { /* already told them */ });
+    }
+  };
 
   // ── Project CRUD ─────────────────────────────────────────────────────────────
   const handleAddProject = async (project: Project) => {
@@ -106,133 +111,70 @@ const Index = () => {
       setProjects((prev) => [project, ...prev]);
       return;
     }
-    const created = await createProject(
-      {
-        name: project.name,
-        description: project.description,
-        status: project.status,
-        startDate: project.startDate,
-        endDate: project.endDate,
-      },
-      project.memberIds
-    );
-    if (created) {
+    await save("create the project", async () => {
+      const created = await createProject(project, project.memberIds);
       setProjects((prev) => [created, ...prev]);
-      if (!feedProjectId) setFeedProjectId(created.id);
-    }
+    });
   };
 
   const handleEditProject = async (updated: Project) => {
-    // Optimistic UI update
     setProjects((prev) =>
-      prev.map((p) =>
-        p.id === updated.id
-          ? { ...updated, entries: p.entries, groupMessages: p.groupMessages }
-          : p
-      )
+      prev.map((p) => (p.id === updated.id ? { ...updated, entries: p.entries } : p))
     );
-    if (activeProject?.id === updated.id) {
-      setActiveProject((prev) =>
-        prev ? { ...updated, entries: prev.entries, groupMessages: prev.groupMessages } : prev
-      );
-    }
-    if (!isSupabaseConfigured) return;
-    await updateProject(
-      updated.id,
-      {
-        name: updated.name,
-        description: updated.description,
-        status: updated.status,
-        startDate: updated.startDate,
-        endDate: updated.endDate,
-      },
-      updated.memberIds
-    );
+    await save("save the project", () => updateProject(updated.id, updated, updated.memberIds));
   };
 
   const handleDeleteProject = async (id: string) => {
     setProjects((prev) => prev.filter((p) => p.id !== id));
-    if (activeProject?.id === id) setActiveProject(null);
-    if (feedProjectId === id) {
-      setFeedProjectId(projects.find((p) => p.id !== id)?.id ?? "");
-    }
-    if (!isSupabaseConfigured) return;
-    await deleteProject(id);
+    setBugReports((prev) => prev.filter((b) => b.projectId !== id));
+    await save("delete the project", () => deleteProject(id));
   };
 
   // ── Entry CRUD ───────────────────────────────────────────────────────────────
-  const updateEntriesLocally = (
-    projectId: string,
-    updater: (e: SolutionEntry[]) => SolutionEntry[]
-  ) => {
+  const displayedProject = activeProject ?? (activeNav === "feed" ? feedProject : null);
+
+  const updateEntries = (projectId: string, change: (entries: SolutionEntry[]) => SolutionEntry[]) =>
     setProjects((prev) =>
-      prev.map((p) => (p.id === projectId ? { ...p, entries: updater(p.entries) } : p))
+      prev.map((p) => (p.id === projectId ? { ...p, entries: change(p.entries) } : p))
     );
-    if (activeProject?.id === projectId) {
-      setActiveProject((prev) =>
-        prev ? { ...prev, entries: updater(prev.entries) } : prev
-      );
-    }
-  };
 
   const newEntry = async (entry: SolutionEntry) => {
-    const pid = activeProject?.id ?? feedProjectId;
-    const withCurrentUser = { ...entry, author: currentUser ?? entry.author };
-    // Optimistic
-    updateEntriesLocally(pid, (es) => [withCurrentUser, ...es]);
-    if (!isSupabaseConfigured || !currentUser) return;
-    await createEntry(pid, currentUser.id, {
-      status: entry.status,
-      title: entry.title,
-      module: entry.module,
-      errorMessage: entry.errorMessage,
-      explanation: entry.explanation,
-      codeSnippet: entry.codeSnippet,
+    if (!displayedProject || !currentUser) return;
+    const pid = displayedProject.id;
+    updateEntries(pid, (es) => [entry, ...es]);
+    await save("add the entry", async () => {
+      // Swap in the saved entry: later edits need the id the database gave it.
+      // A live update may have added it already, so drop that copy.
+      const saved = await createEntry(pid, currentUser, entry);
+      updateEntries(pid, (es) => [saved, ...es.filter((e) => e.id !== entry.id && e.id !== saved.id)]);
     });
-    // Real-time subscription will refresh, but also reload to get the DB-generated id
-    const refreshed = await getProjects(membersMap);
-    setProjects(refreshed);
   };
 
   const editEntry = async (updated: SolutionEntry) => {
-    const pid = activeProject?.id ?? feedProjectId;
-    updateEntriesLocally(pid, (es) => es.map((e) => (e.id === updated.id ? updated : e)));
-    if (!isSupabaseConfigured) return;
-    await updateEntry(updated.id, {
-      status: updated.status,
-      title: updated.title,
-      module: updated.module,
-      errorMessage: updated.errorMessage,
-      explanation: updated.explanation,
-      codeSnippet: updated.codeSnippet,
-    });
+    if (!displayedProject) return;
+    updateEntries(displayedProject.id, (es) => es.map((e) => (e.id === updated.id ? updated : e)));
+    await save("save the entry", () => updateEntry(updated.id, updated));
   };
 
   const deleteEntryItem = async (id: string) => {
-    const pid = activeProject?.id ?? feedProjectId;
-    updateEntriesLocally(pid, (es) => es.filter((e) => e.id !== id));
-    if (!isSupabaseConfigured) return;
-    await deleteEntry(id);
+    if (!displayedProject) return;
+    updateEntries(displayedProject.id, (es) => es.filter((e) => e.id !== id));
+    await save("delete the entry", () => deleteEntry(id));
   };
 
   // ── Navigation ───────────────────────────────────────────────────────────────
   const handleViewProject = (project: Project) => {
-    setActiveProject(project);
+    setActiveProjectId(project.id);
     setActiveNav("projects");
     setSearchQuery("");
   };
-  const handleBack = () => setActiveProject(null);
+  const handleBack = () => setActiveProjectId(null);
   const handleNavigate = (item: NavItem) => {
     setActiveNav(item);
-    if (item !== "projects") setActiveProject(null);
+    if (item !== "projects") setActiveProjectId(null);
     setSearchQuery("");
   };
 
-  const feedProject = useMemo(
-    () => projects.find((p) => p.id === feedProjectId) ?? projects[0] ?? null,
-    [projects, feedProjectId]
-  );
-  const displayedProject = activeProject ?? (activeNav === "feed" ? feedProject : null);
   const displayedEntries = useMemo(() => {
     const entries = displayedProject?.entries ?? [];
     if (!searchQuery.trim()) return entries;
@@ -281,11 +223,11 @@ const Index = () => {
                         <div key={p.id} className="flex items-center group/item">
                           <button
                             onClick={() => { setFeedProjectId(p.id); setFeedDropdownOpen(false); }}
-                            className={`flex-1 flex items-center gap-3 px-4 py-3 text-left hover:bg-primary/5 transition-colors ${p.id === feedProjectId ? "bg-primary/8 text-primary" : "text-foreground"}`}
+                            className={`flex-1 flex items-center gap-3 px-4 py-3 text-left hover:bg-primary/5 transition-colors ${p.id === feedProject?.id ? "bg-primary/8 text-primary" : "text-foreground"}`}
                           >
                             <span className={`h-2 w-2 rounded-full shrink-0 ${p.status === "active" ? "bg-amber-400 animate-pulse" : "bg-emerald-400"}`} />
                             <span className="text-sm font-medium truncate">{p.name}</span>
-                            {p.id === feedProjectId && <span className="ml-auto text-[10px] text-primary font-semibold">Selected</span>}
+                            {p.id === feedProject?.id && <span className="ml-auto text-[10px] text-primary font-semibold">Selected</span>}
                           </button>
                           <AlertDialog>
                             <AlertDialogTrigger asChild>
@@ -346,7 +288,7 @@ const Index = () => {
             </button>
           )}
           <SearchBar value={searchQuery} onChange={setSearchQuery} />
-          <EntryFormModal onSubmit={newEntry} showTrigger />
+          {proj && <EntryFormModal onSubmit={newEntry} showTrigger />}
         </div>
       </div>
     );
@@ -376,11 +318,19 @@ const Index = () => {
           onClick={() => setFeedDropdownOpen(false)}
         >
           {renderFeedHeader()}
-          {displayedEntries.length > 0 ? (
-            <Timeline entries={displayedEntries} onEdit={editEntry} onDelete={deleteEntryItem} />
+          {displayedProject && displayedEntries.length > 0 ? (
+            <Timeline
+              entries={displayedEntries}
+              startDate={displayedProject.startDate}
+              endDate={displayedProject.endDate}
+              onEdit={editEntry}
+              onDelete={deleteEntryItem}
+            />
           ) : (
             <div className="flex items-center justify-center h-64 text-muted-foreground text-sm">
-              {searchQuery ? "No entries match your search." : "No entries yet — add the first one!"}
+              {!displayedProject
+                ? "No projects yet. Create one on the Projects page first."
+                : searchQuery ? "No entries match your search." : "No entries yet — add the first one!"}
             </div>
           )}
         </main>
@@ -414,7 +364,7 @@ const Index = () => {
     );
     if (activeNav === "qa") return (
       <main className="flex-1 px-4 py-4 md:px-8 md:py-8 overflow-y-auto pt-[4.5rem] md:pt-8 pb-24 md:pb-8">
-        <QAView projects={projects} />
+        <QAView projects={projects} bugs={bugReports} setBugs={setBugReports} />
       </main>
     );
     return <main className="flex-1 flex items-center justify-center text-muted-foreground text-sm">Coming soon.</main>;

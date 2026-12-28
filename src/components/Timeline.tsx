@@ -4,11 +4,13 @@ import { format, isSameDay } from "date-fns";
 
 interface Props {
   entries: SolutionEntry[];
+  startDate: Date;
+  endDate?: Date;
   onEdit?: (entry: SolutionEntry) => void;
   onDelete?: (id: string) => void;
 }
 
-export default function Timeline({ entries, onEdit, onDelete }: Props) {
+export default function Timeline({ entries, startDate, endDate, onEdit, onDelete }: Props) {
   const sorted = [...entries].sort(
     (a, b) => b.timestamp.getTime() - a.timestamp.getTime()
   );
@@ -36,7 +38,7 @@ export default function Timeline({ entries, onEdit, onDelete }: Props) {
           <div className="h-4 w-4 rounded-full bg-primary z-10 relative" />
         </div>
         <div className="mt-3 px-4 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-xs font-semibold text-primary tracking-wide text-center">
-          🚀 Project Started · {format(new Date("2026-02-22"), "dd MMM yyyy")}
+          🚀 Project Started · {format(startDate, "dd MMM yyyy")}
         </div>
       </div>
 
@@ -110,7 +112,7 @@ export default function Timeline({ entries, onEdit, onDelete }: Props) {
       <div className="relative flex flex-col items-center mt-16 z-10">
         <div className="h-4 w-4 rounded-full border-2 border-muted-foreground/40 bg-card" />
         <div className="mt-3 px-4 py-1.5 rounded-full bg-muted/60 border border-border text-xs font-semibold text-muted-foreground tracking-wide">
-          🏁 Sprint Ends · 04 Mar 2026
+          {endDate ? `🏁 Project ends · ${format(endDate, "dd MMM yyyy")}` : "No end date yet"}
         </div>
       </div>
     </div>

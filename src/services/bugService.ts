@@ -3,26 +3,14 @@
  * CRUD for bug reports.
  */
 import { supabase } from "@/lib/supabase";
+import type { Database } from "@/lib/database.types";
 import type { BugReport } from "@/data/mockData";
 
-type BugRow = {
-    id: string;
-    title: string;
-    description: string;
-    steps_to_reproduce: string | null;
-    expected_behavior: string | null;
-    actual_behavior: string | null;
-    severity: string;
-    priority: string;
-    status: string;
-    project_id: string;
-    module: string;
-    assignee_id: string | null;
-    reported_by_id: string;
-    screenshot_note: string | null;
-    created_at: string;
-    updated_at: string;
-};
+type BugRow = Database["public"]["Tables"]["bug_reports"]["Row"];
+type BugUpdate = Database["public"]["Tables"]["bug_reports"]["Update"];
+
+/** The parts of a bug that can change after it is filed. */
+export type BugPatch = Partial<Omit<BugReport, "id" | "projectId" | "reportedById" | "timestamp" | "updatedAt">>;
 
 function rowToBug(row: BugRow): BugReport {
     return {
@@ -32,9 +20,9 @@ function rowToBug(row: BugRow): BugReport {
         stepsToReproduce: row.steps_to_reproduce ?? undefined,
         expectedBehavior: row.expected_behavior ?? undefined,
         actualBehavior: row.actual_behavior ?? undefined,
-        severity: row.severity as BugReport["severity"],
-        priority: row.priority as BugReport["priority"],
-        status: row.status as BugReport["status"],
+        severity: row.severity,
+        priority: row.priority,
+        status: row.status,
         projectId: row.project_id,
         module: row.module,
         assigneeId: row.assignee_id ?? undefined,
@@ -45,19 +33,42 @@ function rowToBug(row: BugRow): BugReport {
     };
 }
 
+const COLUMNS: Record<keyof BugPatch, keyof BugUpdate> = {
+    title: "title",
+    description: "description",
+    stepsToReproduce: "steps_to_reproduce",
+    expectedBehavior: "expected_behavior",
+    actualBehavior: "actual_behavior",
+    severity: "severity",
+    priority: "priority",
+    status: "status",
+    module: "module",
+    assigneeId: "assignee_id",
+    screenshotNote: "screenshot_note",
+};
+
+/**
+ * Only the fields present in the patch are sent, so changing a bug's status
+ * leaves everything else alone. A field set to undefined is cleared.
+ */
+export function patchToRow(patch: BugPatch): BugUpdate {
+    return Object.fromEntries(
+        Object.entries(patch).map(([key, value]) => [COLUMNS[key as keyof BugPatch], value ?? null])
+    );
+}
+
 export async function getBugReports(): Promise<BugReport[]> {
     const { data, error } = await supabase
         .from("bug_reports")
         .select("*")
         .order("created_at", { ascending: false });
-
-    if (error || !data) return [];
-    return (data as BugRow[]).map(rowToBug);
+    if (error) throw error;
+    return data.map(rowToBug);
 }
 
 export async function createBugReport(
     bug: Omit<BugReport, "id" | "timestamp" | "updatedAt">
-): Promise<BugReport | null> {
+): Promise<BugReport> {
     const { data, error } = await supabase
         .from("bug_reports")
         .insert({
@@ -77,32 +88,16 @@ export async function createBugReport(
         })
         .select()
         .single();
-
-    if (error || !data) { console.error(error); return null; }
-    return rowToBug(data as BugRow);
+    if (error) throw error;
+    return rowToBug(data);
 }
 
-export async function updateBugReport(
-    id: string,
-    patch: Partial<Omit<BugReport, "id" | "timestamp">>
-): Promise<void> {
-    const { error } = await supabase.from("bug_reports").update({
-        title: patch.title,
-        description: patch.description,
-        steps_to_reproduce: patch.stepsToReproduce ?? null,
-        expected_behavior: patch.expectedBehavior ?? null,
-        actual_behavior: patch.actualBehavior ?? null,
-        severity: patch.severity,
-        priority: patch.priority,
-        status: patch.status,
-        module: patch.module,
-        assignee_id: patch.assigneeId ?? null,
-        screenshot_note: patch.screenshotNote ?? null,
-    }).eq("id", id);
-
-    if (error) console.error(error);
+export async function updateBugReport(id: string, patch: BugPatch): Promise<void> {
+    const { error } = await supabase.from("bug_reports").update(patchToRow(patch)).eq("id", id);
+    if (error) throw error;
 }
 
 export async function deleteBugReport(id: string): Promise<void> {
-    await supabase.from("bug_reports").delete().eq("id", id);
+    const { error } = await supabase.from("bug_reports").delete().eq("id", id);
+    if (error) throw error;
 }

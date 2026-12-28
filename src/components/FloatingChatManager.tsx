@@ -3,21 +3,14 @@ import { useChat } from "@/context/ChatContext";
 import ChatWindow from "./ChatWindow";
 import type { Project } from "@/data/mockData";
 import { MessageCircle, Users } from "lucide-react";
+import { avatarColor } from "@/lib/avatar";
 
 interface Props {
     projects: Project[];
 }
 
-const AVATAR_COLORS = [
-    "from-violet-500 to-indigo-500",
-    "from-emerald-500 to-teal-500",
-    "from-rose-500 to-pink-500",
-    "from-amber-500 to-orange-500",
-    "from-sky-500 to-blue-500",
-];
-
 export default function FloatingChatManager({ projects }: Props) {
-    const { currentUser, allMembers } = useAuth();
+    const { currentUser, allMembers, everyone } = useAuth();
     const { dms, groupChats, openDM, closeDM, toggleMinimizeDM, sendDM, closeGroupChat, toggleMinimizeGroup, sendGroupMessage } = useChat();
 
     if (!currentUser) return null;
@@ -38,9 +31,9 @@ export default function FloatingChatManager({ projects }: Props) {
             <div className="flex items-end gap-3 mb-0 flex-wrap-reverse justify-end" style={{ pointerEvents: "all" }}>
                 {/* DM windows */}
                 {openDMs.map((dm) => {
-                    const member = allMembers.find((m) => m.id === dm.memberId);
+                    const member = everyone.find((m) => m.id === dm.memberId);
                     if (!member) return null;
-                    const color = AVATAR_COLORS[parseInt(member.id) % AVATAR_COLORS.length];
+                    const color = avatarColor(member.id);
                     return (
                         <ChatWindow
                             key={`dm-${dm.memberId}`}
@@ -49,10 +42,11 @@ export default function FloatingChatManager({ projects }: Props) {
                             avatarText={member.avatar}
                             avatarColor={color}
                             messages={dm.messages}
-                            allMembers={allMembers}
+                            allMembers={everyone}
                             currentUserId={currentUser.id}
                             minimized={dm.minimized}
-                            onSend={(text) => sendDM(dm.memberId, currentUser.id, text)}
+                            unread={dm.unread}
+                            onSend={(text) => sendDM(dm.memberId, text)}
                             onMinimize={() => toggleMinimizeDM(dm.memberId)}
                             onClose={() => closeDM(dm.memberId)}
                         />
@@ -63,19 +57,18 @@ export default function FloatingChatManager({ projects }: Props) {
                 {openGroups.map((gc) => {
                     const project = projects.find((p) => p.id === gc.projectId);
                     if (!project) return null;
-                    const colorIdx = projects.indexOf(project) % AVATAR_COLORS.length;
                     return (
                         <ChatWindow
                             key={`group-${gc.projectId}`}
                             title={project.name}
                             subtitle="Project Chat"
                             avatarText={<Users className="h-3.5 w-3.5 text-white" /> as unknown as string}
-                            avatarColor={AVATAR_COLORS[colorIdx]}
+                            avatarColor={avatarColor(project.id)}
                             messages={gc.messages}
-                            allMembers={allMembers}
+                            allMembers={everyone}
                             currentUserId={currentUser.id}
                             minimized={gc.minimized}
-                            onSend={(text) => sendGroupMessage(gc.projectId, currentUser.id, text)}
+                            onSend={(text) => sendGroupMessage(gc.projectId, text)}
                             onMinimize={() => toggleMinimizeGroup(gc.projectId)}
                             onClose={() => closeGroupChat(gc.projectId)}
                         />
@@ -92,7 +85,7 @@ export default function FloatingChatManager({ projects }: Props) {
                     <MessageCircle className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                     <div className="flex items-center gap-1.5">
                         {onlineOthers.map((m) => {
-                            const color = AVATAR_COLORS[parseInt(m.id) % AVATAR_COLORS.length];
+                            const color = avatarColor(m.id);
                             const isOpen = !!dms[m.id];
                             return (
                                 <button

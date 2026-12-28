@@ -1,5 +1,6 @@
 import { useAuth } from "@/context/AuthContext";
 import { Rss, FileCode2, Search, Users, Terminal, FolderKanban, LogOut, Bug } from "lucide-react";
+import { avatarColor } from "@/lib/avatar";
 
 type NavItem = "feed" | "projects" | "solutions" | "search" | "team" | "qa";
 
@@ -19,17 +20,9 @@ const navItems: { id: NavItem; label: string; icon: typeof Rss }[] = [
   { id: "qa", label: "QA Bugs", icon: Bug },
 ];
 
-const AVATAR_COLORS = [
-  "from-violet-500 to-indigo-500",
-  "from-emerald-500 to-teal-500",
-  "from-rose-500 to-pink-500",
-  "from-amber-500 to-orange-500",
-  "from-sky-500 to-blue-500",
-];
-
 export default function DevLogSidebar({ active, onNavigate, onlineCount, openBugCount = 0 }: Props) {
-  const { currentUser, logout } = useAuth();
-  const avatarColor = AVATAR_COLORS[parseInt(currentUser?.id ?? "0") % AVATAR_COLORS.length];
+  const { currentUser, office, logout } = useAuth();
+  const myColor = avatarColor(currentUser?.id ?? "");
 
   return (
     <>
@@ -40,7 +33,10 @@ export default function DevLogSidebar({ active, onNavigate, onlineCount, openBug
           <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
             <Terminal className="h-4 w-4 text-primary-foreground" />
           </div>
-          <span className="text-xl font-bold text-foreground">DevLog</span>
+          <div className="min-w-0">
+            <p className="text-xl font-bold text-foreground leading-tight">DevLog</p>
+            <p className="text-xs text-muted-foreground truncate" title={office?.name}>{office?.name}</p>
+          </div>
         </div>
 
         {/* Nav */}
@@ -82,7 +78,7 @@ export default function DevLogSidebar({ active, onNavigate, onlineCount, openBug
           {currentUser && (
             <div className="flex items-center gap-2.5 group">
               <div
-                className={`h-8 w-8 rounded-full bg-gradient-to-br ${avatarColor} flex items-center justify-center text-[10px] font-bold text-white shrink-0`}
+                className={`h-8 w-8 rounded-full bg-gradient-to-br ${myColor} flex items-center justify-center text-[10px] font-bold text-white shrink-0`}
               >
                 {currentUser.avatar}
               </div>
@@ -121,7 +117,7 @@ export default function DevLogSidebar({ active, onNavigate, onlineCount, openBug
           {currentUser && (
             <div className="flex items-center gap-2">
               <div
-                className={`h-7 w-7 rounded-full bg-gradient-to-br ${avatarColor} flex items-center justify-center text-[9px] font-bold text-white`}
+                className={`h-7 w-7 rounded-full bg-gradient-to-br ${myColor} flex items-center justify-center text-[9px] font-bold text-white`}
               >
                 {currentUser.avatar}
               </div>

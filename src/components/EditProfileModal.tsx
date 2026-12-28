@@ -5,19 +5,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuth } from "@/context/AuthContext";
+import { toast } from "sonner";
+import { avatarColor } from "@/lib/avatar";
 
 interface Props {
     open: boolean;
     onOpenChange: (open: boolean) => void;
 }
-
-const AVATAR_COLORS = [
-    "from-violet-500 to-indigo-500",
-    "from-emerald-500 to-teal-500",
-    "from-rose-500 to-pink-500",
-    "from-amber-500 to-orange-500",
-    "from-sky-500 to-blue-500",
-];
 
 export default function EditProfileModal({ open, onOpenChange }: Props) {
     const { currentUser, updateCurrentUser } = useAuth();
@@ -33,15 +27,19 @@ export default function EditProfileModal({ open, onOpenChange }: Props) {
         }
     }, [open, currentUser]);
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!name.trim()) return;
-        updateCurrentUser({ name: name.trim(), role: role.trim(), status });
-        onOpenChange(false);
+        try {
+            await updateCurrentUser({ name: name.trim(), role: role.trim(), status });
+            onOpenChange(false);
+        } catch (err) {
+            toast.error(`Couldn't save your profile. ${(err as Error).message}`);
+        }
     };
 
     if (!currentUser) return null;
-    const avatarColor = AVATAR_COLORS[parseInt(currentUser.id) % AVATAR_COLORS.length];
+    const myColor = avatarColor(currentUser.id);
     // Generate initials from potentially edited name
     const initials = name.trim().split(" ").map((w) => w[0]).join("").toUpperCase().slice(0, 2);
 
@@ -55,7 +53,7 @@ export default function EditProfileModal({ open, onOpenChange }: Props) {
                     {/* Live avatar preview */}
                     <div className="flex justify-center mb-2">
                         <div
-                            className={`h-16 w-16 rounded-2xl bg-gradient-to-br ${avatarColor} flex items-center justify-center text-lg font-bold text-white shadow-lg`}
+                            className={`h-16 w-16 rounded-2xl bg-gradient-to-br ${myColor} flex items-center justify-center text-lg font-bold text-white shadow-lg`}
                         >
                             {initials || "??"}
                         </div>

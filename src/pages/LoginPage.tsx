@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "@/context/AuthContext";
+import { pendingInvite } from "@/lib/invite";
 import { Terminal, Eye, EyeOff, AlertCircle, UserPlus, LogIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,7 +16,7 @@ const AVATAR_COLORS = [
 
 export default function LoginPage() {
     const { login, register } = useAuth();
-    const [mode, setMode] = useState<"login" | "signup">("login");
+    const [mode, setMode] = useState<"login" | "signup">(pendingInvite() ? "signup" : "login");
 
     // Shared fields
     const [email, setEmail] = useState("");
@@ -120,7 +121,9 @@ export default function LoginPage() {
                         <p className="text-muted-foreground text-sm mt-1">
                             {isLogin
                                 ? "Sign in to your workspace"
-                                : "Create your account to get started"}
+                                : pendingInvite()
+                                    ? "You've been invited to an office. Create your account to join it."
+                                    : "Create your account to get started"}
                         </p>
                     </div>
 
@@ -246,7 +249,7 @@ export default function LoginPage() {
                                 )}
                             </Button>
                             <p className="text-[11px] text-muted-foreground text-center">
-                                Your account will be active immediately after sign-up.
+                                Next, you'll create your office or join one.
                             </p>
                         </form>
                     )}

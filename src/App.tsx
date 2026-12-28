@@ -3,16 +3,18 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { Button } from "@/components/ui/button";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { ChatProvider } from "@/context/ChatContext";
 import Index from "./pages/Index";
 import LoginPage from "./pages/LoginPage";
+import OfficeSetupPage from "./pages/OfficeSetupPage";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
 
 function AppRoutes() {
-  const { currentUser, isLoading } = useAuth();
+  const { currentUser, office, isLoading, loadError } = useAuth();
 
   if (isLoading) {
     return (
@@ -25,7 +27,18 @@ function AppRoutes() {
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center bg-background">
+        <p className="font-semibold text-foreground">DevLog couldn't load your account.</p>
+        <p className="text-sm text-muted-foreground">{loadError}</p>
+        <Button onClick={() => window.location.reload()}>Try again</Button>
+      </div>
+    );
+  }
+
   if (!currentUser) return <LoginPage />;
+  if (!office) return <OfficeSetupPage />;
 
   return (
     <ChatProvider>

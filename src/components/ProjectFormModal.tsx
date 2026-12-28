@@ -8,14 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { FolderPlus, Check } from "lucide-react";
 import { type Project } from "@/data/mockData";
 import { useAuth } from "@/context/AuthContext";
-
-const AVATAR_COLORS = [
-    "from-violet-500 to-indigo-500",
-    "from-emerald-500 to-teal-500",
-    "from-rose-500 to-pink-500",
-    "from-amber-500 to-orange-500",
-    "from-sky-500 to-blue-500",
-];
+import { avatarColor } from "@/lib/avatar";
 
 interface Props {
     project?: Project;
@@ -118,7 +111,7 @@ export default function ProjectFormModal({ project, open: controlledOpen, onOpen
                     <div className="space-y-2">
                         <Label>Team Members</Label>
                         <div className="space-y-1.5">
-                            {allMembers.map((m, i) => {
+                            {allMembers.map((m) => {
                                 const selected = memberIds.includes(m.id);
                                 return (
                                     <button
@@ -130,7 +123,7 @@ export default function ProjectFormModal({ project, open: controlledOpen, onOpen
                                             : "border-border hover:border-primary/30 hover:bg-muted/40"
                                             }`}
                                     >
-                                        <div className={`h-7 w-7 rounded-full bg-gradient-to-br ${AVATAR_COLORS[i % AVATAR_COLORS.length]} flex items-center justify-center text-[9px] font-bold text-white shrink-0`}>
+                                        <div className={`h-7 w-7 rounded-full bg-gradient-to-br ${avatarColor(m.id)} flex items-center justify-center text-[9px] font-bold text-white shrink-0`}>
                                             {m.avatar}
                                         </div>
                                         <div className="flex-1 text-left min-w-0">

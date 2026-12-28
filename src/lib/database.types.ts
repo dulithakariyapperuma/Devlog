@@ -1,4 +1,4 @@
-// Auto-generated TypeScript types for the Supabase schema.
+// TypeScript types for the schema in supabase/migrations.
 // You can regenerate this file by running:
 //   npx supabase gen types typescript --project-id <your-project-ref> > src/lib/database.types.ts
 
@@ -21,7 +21,6 @@ export interface Database {
                     status: "online" | "away" | "offline";
                     role: string;
                     email: string;
-                    is_admin: boolean;
                     created_at: string;
                 };
                 Insert: {
@@ -31,7 +30,6 @@ export interface Database {
                     status?: "online" | "away" | "offline";
                     role?: string;
                     email: string;
-                    is_admin?: boolean;
                     created_at?: string;
                 };
                 Update: {
@@ -41,9 +39,9 @@ export interface Database {
                     status?: "online" | "away" | "offline";
                     role?: string;
                     email?: string;
-                    is_admin?: boolean;
                     created_at?: string;
                 };
+                Relationships: [];
             };
             projects: {
                 Row: {
@@ -75,6 +73,7 @@ export interface Database {
                     end_date?: string | null;
                     updated_at?: string;
                 };
+                Relationships: [];
             };
             project_members: {
                 Row: {
@@ -89,6 +88,15 @@ export interface Database {
                     project_id?: string;
                     member_id?: string;
                 };
+                Relationships: [
+                    {
+                        foreignKeyName: "project_members_project_id_fkey";
+                        columns: ["project_id"];
+                        isOneToOne: false;
+                        referencedRelation: "projects";
+                        referencedColumns: ["id"];
+                    },
+                ];
             };
             solution_entries: {
                 Row: {
@@ -123,6 +131,15 @@ export interface Database {
                     explanation?: string;
                     code_snippet?: string | null;
                 };
+                Relationships: [
+                    {
+                        foreignKeyName: "solution_entries_project_id_fkey";
+                        columns: ["project_id"];
+                        isOneToOne: false;
+                        referencedRelation: "projects";
+                        referencedColumns: ["id"];
+                    },
+                ];
             };
             bug_reports: {
                 Row: {
@@ -173,6 +190,7 @@ export interface Database {
                     screenshot_note?: string | null;
                     updated_at?: string;
                 };
+                Relationships: [];
             };
             chat_messages: {
                 Row: {
@@ -192,15 +210,73 @@ export interface Database {
                 Update: {
                     text?: string;
                 };
+                Relationships: [];
+            };
+            offices: {
+                Row: { id: string; name: string; created_at: string };
+                Insert: never;
+                Update: { name?: string };
+                Relationships: [];
+            };
+            office_members: {
+                Row: {
+                    office_id: string;
+                    user_id: string;
+                    is_admin: boolean;
+                    joined_at: string;
+                    removed_at: string | null;
+                };
+                Insert: never;
+                Update: never;
+                Relationships: [
+                    {
+                        foreignKeyName: "office_members_office_id_fkey";
+                        columns: ["office_id"];
+                        isOneToOne: false;
+                        referencedRelation: "offices";
+                        referencedColumns: ["id"];
+                    },
+                    {
+                        foreignKeyName: "office_members_user_id_fkey";
+                        columns: ["user_id"];
+                        isOneToOne: false;
+                        referencedRelation: "profiles";
+                        referencedColumns: ["id"];
+                    },
+                ];
+            };
+            office_invites: {
+                Row: { office_id: string; code: string; expires_at: string };
+                Insert: never;
+                Update: never;
+                Relationships: [];
+            };
+            direct_messages: {
+                Row: {
+                    id: string;
+                    office_id: string;
+                    sender_id: string;
+                    recipient_id: string;
+                    text: string;
+                    created_at: string;
+                    read_at: string | null;
+                };
+                Insert: { sender_id: string; recipient_id: string; text: string };
+                Update: { read_at?: string };
+                Relationships: [];
             };
         };
-        Views: Record<string, never>;
+        Views: { [_ in never]: never };
         Functions: {
-            delete_user: {
-                Args: { user_id: string };
-                Returns: void;
+            create_office: { Args: { office_name: string }; Returns: string };
+            join_office: { Args: { invite_code: string }; Returns: string };
+            renew_office_invite: {
+                Args: Record<string, never>;
+                Returns: { office_id: string; code: string; expires_at: string };
             };
+            remove_office_member: { Args: { member_id: string }; Returns: undefined };
         };
-        Enums: Record<string, never>;
+        Enums: { [_ in never]: never };
+        CompositeTypes: { [_ in never]: never };
     };
 }

@@ -1,31 +1,22 @@
 /**
  * projectService.ts
- * CRUD operations for Projects and their memberships.
+ * CRUD operations for Projects, their memberships and their solution entries.
  */
 import { supabase } from "@/lib/supabase";
+import type { Database } from "@/lib/database.types";
 import type { Project, SolutionEntry, TeamMember } from "@/data/mockData";
+
+type EntryRow = Database["public"]["Tables"]["solution_entries"]["Row"];
+type ProjectDetails = Pick<Project, "name" | "description" | "status" | "startDate" | "endDate">;
+type EntryDetails = Omit<SolutionEntry, "id" | "author" | "timestamp">;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function rowToEntry(
-    row: {
-        id: string;
-        project_id: string;
-        author_id: string;
-        status: string;
-        title: string;
-        module: string;
-        error_message: string | null;
-        explanation: string;
-        code_snippet: string | null;
-        created_at: string;
-    },
-    author: TeamMember
-): SolutionEntry {
+function rowToEntry(row: EntryRow, author: TeamMember): SolutionEntry {
     return {
         id: row.id,
         author,
-        status: row.status as SolutionEntry["status"],
+        status: row.status,
         title: row.title,
         module: row.module,
         errorMessage: row.error_message ?? undefined,
@@ -35,176 +26,109 @@ function rowToEntry(
     };
 }
 
+const toDay = (date: Date) => date.toISOString().split("T")[0];
+
+const projectToRow = (data: ProjectDetails) => ({
+    name: data.name,
+    description: data.description,
+    status: data.status,
+    start_date: toDay(data.startDate),
+    end_date: data.endDate ? toDay(data.endDate) : null,
+});
+
+const entryToRow = (data: EntryDetails) => ({
+    status: data.status,
+    title: data.title,
+    module: data.module,
+    error_message: data.errorMessage ?? null,
+    explanation: data.explanation,
+    code_snippet: data.codeSnippet ?? null,
+});
+
+function unknownMember(id: string): TeamMember {
+    return { id, name: "Unknown", avatar: "?", status: "offline", role: "", email: "", password: "" };
+}
+
 // ── Projects ──────────────────────────────────────────────────────────────────
 
 export async function getProjects(membersMap: Map<string, TeamMember>): Promise<Project[]> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client = supabase as any;
-    const { data: rows, error } = await client
+    const { data, error } = await supabase
         .from("projects")
-        .select(`
-      *,
-      project_members ( member_id ),
-      solution_entries (
-        id, project_id, author_id, status, title, module,
-        error_message, explanation, code_snippet, created_at
-      )
-    `)
+        .select("*, project_members(member_id), solution_entries(*)")
         .order("created_at", { ascending: false });
+    if (error) throw error;
 
-    if (error || !rows) return [];
-
-    return rows.map((p) => ({
-        id: p.id,
-        name: p.name,
-        description: p.description,
-        status: p.status as Project["status"],
-        startDate: new Date(p.start_date),
-        endDate: p.end_date ? new Date(p.end_date) : undefined,
-        memberIds: (p.project_members as { member_id: string }[]).map((pm) => pm.member_id),
-        entries: (p.solution_entries as Parameters<typeof rowToEntry>[0][]).map((e) =>
-            rowToEntry(e, membersMap.get(e.author_id) ?? fallbackMember(e.author_id))
+    return data.map((row) => ({
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        status: row.status,
+        startDate: new Date(row.start_date),
+        endDate: row.end_date ? new Date(row.end_date) : undefined,
+        memberIds: row.project_members.map((pm) => pm.member_id),
+        entries: row.solution_entries.map((e) =>
+            rowToEntry(e, membersMap.get(e.author_id) ?? unknownMember(e.author_id))
         ),
         groupMessages: [], // loaded separately per project when chat is opened
     }));
 }
 
-export async function createProject(
-    data: { name: string; description: string; status: Project["status"]; startDate: Date; endDate?: Date },
-    memberIds: string[]
-): Promise<Project | null> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client = supabase as any;
-    const { data: row, error } = await client
-        .from("projects")
-        .insert({
-            name: data.name,
-            description: data.description,
-            status: data.status,
-            start_date: data.startDate.toISOString().split("T")[0],
-            end_date: data.endDate ? data.endDate.toISOString().split("T")[0] : null,
-        })
-        .select()
-        .single();
-
-    if (error || !row) {
-        console.error("Create Project Error:", error);
-        window.alert(`Failed to create project: ${error?.message || "Unknown error"}`);
-        return null;
-    }
-
-    // Add members
-    if (memberIds.length > 0) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        await (supabase as any).from("project_members").insert(
-            memberIds.map((mid) => ({ project_id: row.id, member_id: mid }))
-        );
-    }
-
-    return {
-        id: row.id,
-        name: row.name,
-        description: row.description,
-        status: row.status as Project["status"],
-        startDate: new Date(row.start_date),
-        endDate: row.end_date ? new Date(row.end_date) : undefined,
-        memberIds,
-        entries: [],
-        groupMessages: [],
-    };
+async function addProjectMembers(projectId: string, memberIds: string[]): Promise<void> {
+    if (memberIds.length === 0) return;
+    const { error } = await supabase
+        .from("project_members")
+        .insert(memberIds.map((id) => ({ project_id: projectId, member_id: id })));
+    if (error) throw error;
 }
 
-export async function updateProject(
-    id: string,
-    data: Partial<{ name: string; description: string; status: Project["status"]; startDate: Date; endDate?: Date }>,
-    memberIds?: string[]
-): Promise<void> {
-    const patch: Record<string, unknown> = {};
-    if (data.name !== undefined) patch.name = data.name;
-    if (data.description !== undefined) patch.description = data.description;
-    if (data.status !== undefined) patch.status = data.status;
-    if (data.startDate !== undefined) patch.start_date = data.startDate.toISOString().split("T")[0];
-    if (data.endDate !== undefined) patch.end_date = data.endDate.toISOString().split("T")[0];
-    else if (data.endDate === undefined && "endDate" in data) patch.end_date = null;
+export async function createProject(details: ProjectDetails, memberIds: string[]): Promise<Project> {
+    const { data: row, error } = await supabase
+        .from("projects")
+        .insert(projectToRow(details))
+        .select()
+        .single();
+    if (error) throw error;
+    await addProjectMembers(row.id, memberIds);
+    return { ...details, id: row.id, memberIds, entries: [], groupMessages: [] };
+}
 
-    if (Object.keys(patch).length > 0) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        await (supabase as any).from("projects").update(patch).eq("id", id);
-    }
+export async function updateProject(id: string, details: ProjectDetails, memberIds: string[]): Promise<void> {
+    const { error } = await supabase.from("projects").update(projectToRow(details)).eq("id", id);
+    if (error) throw error;
 
-    // Replace members if provided
-    if (memberIds !== undefined) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        await (supabase as any).from("project_members").delete().eq("project_id", id);
-        if (memberIds.length > 0) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            await (supabase as any).from("project_members").insert(
-                memberIds.map((mid) => ({ project_id: id, member_id: mid }))
-            );
-        }
-    }
+    const { error: clearError } = await supabase.from("project_members").delete().eq("project_id", id);
+    if (clearError) throw clearError;
+    await addProjectMembers(id, memberIds);
 }
 
 export async function deleteProject(id: string): Promise<void> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (supabase as any).from("projects").delete().eq("id", id);
+    const { error } = await supabase.from("projects").delete().eq("id", id);
+    if (error) throw error;
 }
 
 // ── Solution Entries ──────────────────────────────────────────────────────────
 
+/** Saves the entry and returns it with the id the database gave it. */
 export async function createEntry(
     projectId: string,
-    authorId: string,
-    data: Omit<SolutionEntry, "id" | "author" | "timestamp">
-): Promise<SolutionEntry | null> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const client = supabase as any;
-    const { data: row, error } = await client
+    author: TeamMember,
+    data: EntryDetails
+): Promise<SolutionEntry> {
+    const { data: row, error } = await supabase
         .from("solution_entries")
-        .insert({
-            project_id: projectId,
-            author_id: authorId,
-            status: data.status,
-            title: data.title,
-            module: data.module,
-            error_message: data.errorMessage ?? null,
-            explanation: data.explanation,
-            code_snippet: data.codeSnippet ?? null,
-        })
+        .insert({ project_id: projectId, author_id: author.id, ...entryToRow(data) })
         .select()
         .single();
-
-    if (error || !row) {
-        console.error("Create Entry Error:", error);
-        window.alert(`Failed to create entry: ${error?.message || "Unknown error"}`);
-        return null;
-    }
-    // author filled in by caller
-    return null; // re-fetch handled by caller
+    if (error) throw error;
+    return rowToEntry(row, author);
 }
 
-export async function updateEntry(
-    id: string,
-    data: Partial<Omit<SolutionEntry, "id" | "author" | "timestamp">>
-): Promise<void> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (supabase as any).from("solution_entries").update({
-        status: data.status,
-        title: data.title,
-        module: data.module,
-        error_message: data.errorMessage ?? null,
-        explanation: data.explanation,
-        code_snippet: data.codeSnippet ?? null,
-    }).eq("id", id);
+export async function updateEntry(id: string, data: EntryDetails): Promise<void> {
+    const { error } = await supabase.from("solution_entries").update(entryToRow(data)).eq("id", id);
+    if (error) throw error;
 }
 
 export async function deleteEntry(id: string): Promise<void> {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (supabase as any).from("solution_entries").delete().eq("id", id);
-}
-
-// ── Internal helpers ──────────────────────────────────────────────────────────
-
-function fallbackMember(id: string): TeamMember {
-    return { id, name: "Unknown", avatar: "?", status: "offline", role: "", email: "", password: "" };
+    const { error } = await supabase.from("solution_entries").delete().eq("id", id);
+    if (error) throw error;
 }

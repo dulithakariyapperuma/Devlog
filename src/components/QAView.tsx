@@ -1,4 +1,5 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
+import { toast } from "sonner";
 import {
     Bug, Plus, AlertTriangle, Flame, ChevronDown, ChevronUp,
     CheckCircle2, Clock, XCircle, Eye, Search, Filter,
@@ -7,8 +8,7 @@ import {
 } from "lucide-react";
 import { format } from "date-fns";
 import {
-    initialBugReports, type BugReport,
-    type BugSeverity, type BugPriority, type BugStatus, type Project
+    type BugReport, type BugSeverity, type BugPriority, type BugStatus, type Project
 } from "@/data/mockData";
 import { useAuth } from "@/context/AuthContext";
 import { isSupabaseConfigured } from "@/lib/supabase";
@@ -18,16 +18,9 @@ import {
     updateBugReport,
     deleteBugReport,
 } from "@/services/bugService";
+import { avatarColor } from "@/lib/avatar";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
-
-const AVATAR_COLORS = [
-    "from-violet-500 to-indigo-500",
-    "from-emerald-500 to-teal-500",
-    "from-rose-500 to-pink-500",
-    "from-amber-500 to-orange-500",
-    "from-sky-500 to-blue-500",
-];
 
 const severityConfig: Record<BugSeverity, { label: string; color: string; dot: string; icon: React.ReactNode }> = {
     critical: {
@@ -61,10 +54,6 @@ const statusConfig: Record<BugStatus, { label: string; color: string; icon: Reac
     resolved: { label: "Resolved", color: "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20", icon: <CheckCircle2 className="h-3 w-3" /> },
     closed: { label: "Closed", color: "bg-muted/60 text-muted-foreground border border-border", icon: <XCircle className="h-3 w-3" /> },
 };
-
-function memberById(id: string, allMembers: ReturnType<typeof useAuth>["allMembers"]) {
-    return allMembers.find((m) => m.id === id);
-}
 
 // ── Bug Form Modal ─────────────────────────────────────────────────────────────
 interface BugFormProps {
@@ -307,11 +296,11 @@ function BugFormModal({ projects, allMembers, onSubmit, onClose, reportedById }:
 
 // ── Bug Card ─────────────────────────────────────────────────────────────────
 function BugCard({
-    bug, projects, allMembers, onStatusChange, onDelete,
+    bug, projects, everyone, onStatusChange, onDelete,
 }: {
     bug: BugReport;
     projects: Project[];
-    allMembers: ReturnType<typeof useAuth>["allMembers"];
+    everyone: ReturnType<typeof useAuth>["everyone"];
     onStatusChange: (id: string, status: BugStatus) => void;
     onDelete: (id: string) => void;
 }) {
@@ -319,11 +308,11 @@ function BugCard({
     const sev = severityConfig[bug.severity];
     const pri = priorityConfig[bug.priority];
     const sta = statusConfig[bug.status];
-    const reporter = memberById(bug.reportedById, allMembers);
-    const assignee = bug.assigneeId ? memberById(bug.assigneeId, allMembers) : null;
+    const reporter = everyone.find((m) => m.id === bug.reportedById);
+    const assignee = everyone.find((m) => m.id === bug.assigneeId);
     const project = projects.find((p) => p.id === bug.projectId);
-    const avatarColor = AVATAR_COLORS[parseInt(reporter?.id ?? "0") % AVATAR_COLORS.length];
-    const assigneeColor = AVATAR_COLORS[parseInt(assignee?.id ?? "0") % AVATAR_COLORS.length];
+    const reporterColor = avatarColor(reporter?.id ?? "");
+    const assigneeColor = avatarColor(assignee?.id ?? "");
 
     const nextStatusMap: Record<BugStatus, BugStatus | null> = {
         open: "in-review",
@@ -352,7 +341,7 @@ function BugCard({
                 {/* Row 1: reporter + status + severity */}
                 <div className="flex items-center gap-3 mb-3">
                     <div
-                        className={`h-8 w-8 rounded-full bg-gradient-to-br ${avatarColor} flex items-center justify-center text-[10px] font-bold text-white shrink-0`}
+                        className={`h-8 w-8 rounded-full bg-gradient-to-br ${reporterColor} flex items-center justify-center text-[10px] font-bold text-white shrink-0`}
                         title={`Reported by ${reporter?.name}`}
                     >
                         {reporter?.avatar ?? "QA"}
@@ -476,11 +465,14 @@ function BugCard({
 }
 
 // ── Main QAView ───────────────────────────────────────────────────────────────
-export default function QAView({ projects }: { projects: Project[] }) {
-    const { currentUser, allMembers } = useAuth();
-    const [bugs, setBugs] = useState<BugReport[]>(
-        isSupabaseConfigured ? [] : initialBugReports
-    );
+interface Props {
+    projects: Project[];
+    bugs: BugReport[];
+    setBugs: React.Dispatch<React.SetStateAction<BugReport[]>>;
+}
+
+export default function QAView({ projects, bugs, setBugs }: Props) {
+    const { currentUser, allMembers, everyone } = useAuth();
     const [formOpen, setFormOpen] = useState(false);
     const [searchQ, setSearchQ] = useState("");
     const [filterStatus, setFilterStatus] = useState<BugStatus | "all">("all");
@@ -488,46 +480,37 @@ export default function QAView({ projects }: { projects: Project[] }) {
     const [filterProject, setFilterProject] = useState<string>("all");
     const [sortBy, setSortBy] = useState<"newest" | "severity" | "priority">("newest");
 
-    // ── Load from Supabase ───────────────────────────────────────────────────
-    useEffect(() => {
-        if (!isSupabaseConfigured) return;
-        getBugReports().then(setBugs);
-    }, []);
-
     // ── CRUD ─────────────────────────────────────────────────────────────────
+    /** Saves in the background. If that fails, say so and reload the real list. */
+    const save = async (what: string, action: () => Promise<void>) => {
+        if (!isSupabaseConfigured) return;
+        try {
+            await action();
+        } catch (e) {
+            toast.error(`Couldn't ${what}. ${(e as Error).message}`);
+            await getBugReports().then(setBugs).catch(() => { /* already told them */ });
+        }
+    };
+
     const handleAdd = async (bug: BugReport) => {
         if (!isSupabaseConfigured) {
             setBugs((p) => [bug, ...p]);
             return;
         }
-        const saved = await createBugReport({
-            title: bug.title,
-            description: bug.description,
-            stepsToReproduce: bug.stepsToReproduce,
-            expectedBehavior: bug.expectedBehavior,
-            actualBehavior: bug.actualBehavior,
-            severity: bug.severity,
-            priority: bug.priority,
-            status: "open",
-            projectId: bug.projectId,
-            module: bug.module,
-            assigneeId: bug.assigneeId,
-            reportedById: bug.reportedById,
-            screenshotNote: bug.screenshotNote,
+        await save("file the bug", async () => {
+            const saved = await createBugReport(bug);
+            setBugs((p) => [saved, ...p]);
         });
-        if (saved) setBugs((p) => [saved, ...p]);
     };
 
     const handleStatusChange = async (id: string, status: BugStatus) => {
         setBugs((p) => p.map((b) => b.id === id ? { ...b, status, updatedAt: new Date() } : b));
-        if (!isSupabaseConfigured) return;
-        await updateBugReport(id, { status });
+        await save("change the status", () => updateBugReport(id, { status }));
     };
 
     const handleDelete = async (id: string) => {
         setBugs((p) => p.filter((b) => b.id !== id));
-        if (!isSupabaseConfigured) return;
-        await deleteBugReport(id);
+        await save("delete the bug", () => deleteBugReport(id));
     };
 
     const filtered = useMemo(() => {
@@ -696,7 +679,7 @@ export default function QAView({ projects }: { projects: Project[] }) {
                             key={bug.id}
                             bug={bug}
                             projects={projects}
-                            allMembers={allMembers}
+                            everyone={everyone}
                             onStatusChange={handleStatusChange}
                             onDelete={handleDelete}
                         />

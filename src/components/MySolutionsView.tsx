@@ -3,18 +3,11 @@ import { useAuth } from "@/context/AuthContext";
 import type { Project, SolutionEntry } from "@/data/mockData";
 import { CheckCircle2, Clock, Layers, Search, FileCode2 } from "lucide-react";
 import { format } from "date-fns";
+import { avatarColor } from "@/lib/avatar";
 
 interface Props {
     projects: Project[];
 }
-
-const AVATAR_COLORS = [
-    "from-violet-500 to-indigo-500",
-    "from-emerald-500 to-teal-500",
-    "from-rose-500 to-pink-500",
-    "from-amber-500 to-orange-500",
-    "from-sky-500 to-blue-500",
-];
 
 export default function MySolutionsView({ projects }: Props) {
     const { currentUser } = useAuth();
@@ -50,14 +43,14 @@ export default function MySolutionsView({ projects }: Props) {
     }, [allMyEntries, filter, search]);
 
     const resolvedCount = allMyEntries.filter((i) => i.entry.status === "resolved").length;
-    const avatarColor = AVATAR_COLORS[parseInt(currentUser?.id ?? "0") % AVATAR_COLORS.length];
+    const myColor = avatarColor(currentUser?.id ?? "");
 
     return (
         <div className="py-2">
             {/* Header */}
             <div className="flex items-start gap-5 mb-8">
                 <div
-                    className={`h-14 w-14 rounded-2xl bg-gradient-to-br ${avatarColor} flex items-center justify-center text-sm font-bold text-white shadow-lg shrink-0`}
+                    className={`h-14 w-14 rounded-2xl bg-gradient-to-br ${myColor} flex items-center justify-center text-sm font-bold text-white shadow-lg shrink-0`}
                 >
                     {currentUser?.avatar}
                 </div>

@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { avatarColor } from "@/lib/avatar";
 
 interface Props {
   entry: SolutionEntry;
@@ -21,15 +22,6 @@ interface Props {
   onEdit?: (entry: SolutionEntry) => void;
   onDelete?: (id: string) => void;
 }
-
-// Consistent avatar color based on author id
-const AVATAR_COLORS = [
-  "from-violet-500 to-indigo-500",
-  "from-emerald-500 to-teal-500",
-  "from-rose-500 to-pink-500",
-  "from-amber-500 to-orange-500",
-  "from-sky-500 to-blue-500",
-];
 
 export default function SolutionCard({ entry, side, index, onEdit, onDelete }: Props) {
   const [copied, setCopied] = useState(false);
@@ -44,7 +36,7 @@ export default function SolutionCard({ entry, side, index, onEdit, onDelete }: P
   };
 
   const isResolved = entry.status === "resolved";
-  const avatarColor = AVATAR_COLORS[parseInt(entry.author.id) % AVATAR_COLORS.length];
+  const authorColor = avatarColor(entry.author.id);
 
   return (
     <div
@@ -62,7 +54,7 @@ export default function SolutionCard({ entry, side, index, onEdit, onDelete }: P
           {/* Header row */}
           <div className="flex items-center gap-3 mb-3.5">
             {/* Glowing avatar */}
-            <div className={`relative h-9 w-9 rounded-full bg-gradient-to-br ${avatarColor} flex items-center justify-center text-[10px] font-bold text-white shadow-lg shrink-0`}
+            <div className={`relative h-9 w-9 rounded-full bg-gradient-to-br ${authorColor} flex items-center justify-center text-[10px] font-bold text-white shadow-lg shrink-0`}
               style={{ boxShadow: isResolved ? "0 0 12px rgba(52,211,153,0.35)" : "0 0 12px rgba(251,191,36,0.35)" }}
             >
               {entry.author.avatar}

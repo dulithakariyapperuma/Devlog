@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { X, Minus, Send } from "lucide-react";
 import { format } from "date-fns";
 import type { ChatMessage, TeamMember } from "@/data/mockData";
+import { avatarColor as colorOf } from "@/lib/avatar";
 
 interface Props {
     title: string;
@@ -12,23 +13,16 @@ interface Props {
     allMembers: TeamMember[];
     currentUserId: string;
     minimized: boolean;
+    unread?: number;
     onSend: (text: string) => void;
     onMinimize: () => void;
     onClose: () => void;
 }
 
-const AVATAR_COLORS = [
-    "from-violet-500 to-indigo-500",
-    "from-emerald-500 to-teal-500",
-    "from-rose-500 to-pink-500",
-    "from-amber-500 to-orange-500",
-    "from-sky-500 to-blue-500",
-];
-
 export default function ChatWindow({
     title, subtitle, avatarText, avatarColor,
     messages, allMembers, currentUserId,
-    minimized, onSend, onMinimize, onClose,
+    minimized, unread = 0, onSend, onMinimize, onClose,
 }: Props) {
     const [input, setInput] = useState("");
     const bottomRef = useRef<HTMLDivElement>(null);
@@ -63,6 +57,11 @@ export default function ChatWindow({
                     <p className="text-xs font-semibold text-white truncate">{title}</p>
                     {subtitle && <p className="text-[10px] text-white/70 truncate">{subtitle}</p>}
                 </div>
+                {unread > 0 && (
+                    <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-red-600 shrink-0">
+                        {unread} new
+                    </span>
+                )}
                 <button onClick={(e) => { e.stopPropagation(); onMinimize(); }} className="text-white/70 hover:text-white transition-colors">
                     <Minus className="h-3.5 w-3.5" />
                 </button>
@@ -81,7 +80,7 @@ export default function ChatWindow({
                         {messages.map((msg) => {
                             const isMe = msg.authorId === currentUserId;
                             const author = getMemberById(msg.authorId);
-                            const authorColor = AVATAR_COLORS[parseInt(msg.authorId) % AVATAR_COLORS.length];
+                            const authorColor = colorOf(msg.authorId);
                             return (
                                 <div key={msg.id} className={`flex items-end gap-1.5 ${isMe ? "flex-row-reverse" : ""}`}>
                                     {!isMe && (

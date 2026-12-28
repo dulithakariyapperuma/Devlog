@@ -1,23 +1,19 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { useChat } from "@/context/ChatContext";
 import { Wifi, WifiOff, Clock3, FolderKanban, Pencil, MessageCircle, Trash2 } from "lucide-react";
 import type { Project } from "@/data/mockData";
 import EditProfileModal from "./EditProfileModal";
-import { removeMember } from "@/services/adminService";
+import OfficePanel from "./OfficePanel";
+import { isSupabaseConfigured } from "@/lib/supabase";
+import { removeMember } from "@/services/officeService";
+import { toast } from "sonner";
+import { avatarColor } from "@/lib/avatar";
 
 interface Props {
     projects: Project[];
     onViewProject?: (project: Project) => void;
 }
-
-const AVATAR_COLORS = [
-    "from-violet-500 to-indigo-500",
-    "from-emerald-500 to-teal-500",
-    "from-rose-500 to-pink-500",
-    "from-amber-500 to-orange-500",
-    "from-sky-500 to-blue-500",
-];
 
 const STATUS_CONFIG = {
     online: { label: "Online", icon: Wifi, dot: "bg-emerald-400" },
@@ -26,12 +22,17 @@ const STATUS_CONFIG = {
 };
 
 export default function TeamView({ projects, onViewProject }: Props) {
-    const { currentUser, allMembers, refreshMembers } = useAuth();
+    const { currentUser, office, allMembers, refreshMembers } = useAuth();
     const { openDM } = useChat();
     const [editProfileOpen, setEditProfileOpen] = useState(false);
     const [removingId, setRemovingId] = useState<string | null>(null);
+    // Removing someone cancels the invite link, so the panel has to load again.
+    const [removals, setRemovals] = useState(0);
 
     const isAdmin = currentUser?.isAdmin === true;
+
+    // Pick up anyone who joined since the app was opened.
+    useEffect(() => { refreshMembers().catch(() => { /* keep the list we have */ }); }, [refreshMembers]);
 
     // Map memberId → assigned projects
     const memberProjects = new Map<string, Project[]>();
@@ -50,14 +51,16 @@ export default function TeamView({ projects, onViewProject }: Props) {
                 <div>
                     <h1 className="text-2xl font-bold text-foreground">Team</h1>
                     <p className="text-sm text-muted-foreground mt-1">
-                        {allMembers.length} engineers ·{" "}
+                        {allMembers.length} {allMembers.length === 1 ? "person" : "people"} in {office?.name} ·{" "}
                         <span className="text-emerald-400 font-semibold">{onlineCount} online</span>
                     </p>
                 </div>
             </div>
 
+            {isAdmin && isSupabaseConfigured && <OfficePanel key={removals} />}
+
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-                {allMembers.map((member, i) => {
+                {allMembers.map((member) => {
                     const cfg = STATUS_CONFIG[member.status];
                     const StatusIcon = cfg.icon;
                     const isMe = member.id === currentUser?.id;
@@ -83,7 +86,7 @@ export default function TeamView({ projects, onViewProject }: Props) {
                             <div className="flex items-start gap-4 mb-4">
                                 <div className="relative shrink-0">
                                     <div
-                                        className={`h-14 w-14 rounded-2xl bg-gradient-to-br ${AVATAR_COLORS[i % AVATAR_COLORS.length]} flex items-center justify-center text-base font-bold text-white shadow-lg`}
+                                        className={`h-14 w-14 rounded-2xl bg-gradient-to-br ${avatarColor(member.id)} flex items-center justify-center text-base font-bold text-white shadow-lg`}
                                     >
                                         {member.avatar}
                                     </div>
@@ -159,10 +162,15 @@ export default function TeamView({ projects, onViewProject }: Props) {
                                     <button
                                         disabled={removingId === member.id}
                                         onClick={async () => {
-                                            if (!confirm(`Remove ${member.name} from DevLog?`)) return;
+                                            if (!confirm(`Remove ${member.name} from ${office?.name}?\n\nThey lose access straight away and your invite link is cancelled. Everything they wrote stays.`)) return;
                                             setRemovingId(member.id);
-                                            await removeMember(member.id);
-                                            await refreshMembers();
+                                            try {
+                                                await removeMember(member.id);
+                                                await refreshMembers();
+                                                setRemovals((n) => n + 1);
+                                            } catch (e) {
+                                                toast.error((e as Error).message);
+                                            }
                                             setRemovingId(null);
                                         }}
                                         className="ml-auto flex items-center gap-1 text-[11px] font-semibold text-red-400 hover:text-red-300 transition-colors disabled:opacity-50"

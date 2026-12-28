@@ -7,6 +7,12 @@ export interface TeamMember {
   email: string;
   password: string; // mock only — never do this in production
   isAdmin?: boolean;
+  hasLeft?: boolean; // removed from the office; kept so their answers show a name
+}
+
+export interface Office {
+  id: string;
+  name: string;
 }
 
 export interface SolutionEntry {
