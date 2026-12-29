@@ -1,3 +1,4 @@
+import "./authLink"; // has to read the address before the client below does
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./database.types";
 
@@ -20,7 +21,11 @@ if (!isSupabaseConfigured) {
 
 // Safe to call createClient with placeholder values when not configured —
 // the client is never actually used when isSupabaseConfigured is false.
-export const supabase = createClient<Database>(
-    supabaseUrl ?? "https://placeholder.supabase.co",
-    supabaseAnonKey ?? "placeholder-anon-key"
-);
+const url = supabaseUrl ?? "https://placeholder.supabase.co";
+const key = supabaseAnonKey ?? "placeholder-anon-key";
+export const supabase = createClient<Database>(url, key);
+
+/** Another client that knows nobody, and forgets whoever signs in with it. */
+export const separateClient = () => createClient<Database>(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: "devlog-separate" },
+});

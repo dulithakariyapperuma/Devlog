@@ -1,4 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+@import '@fontsource-variable/jetbrains-mono';
+@import '@fontsource-variable/plus-jakarta-sans';
 
 @tailwind base;
 @tailwind components;
@@ -15,14 +16,14 @@
     --popover: 0 0% 100%;
     --popover-foreground: 230 25% 18%;
 
-    --primary: 235 65% 60%;
+    --primary: 235 60% 54%;
     --primary-foreground: 0 0% 100%;
 
     --secondary: 210 60% 95%;
     --secondary-foreground: 230 25% 18%;
 
     --muted: 220 20% 94%;
-    --muted-foreground: 220 10% 50%;
+    --muted-foreground: 220 12% 38%;
 
     --accent: 260 50% 94%;
     --accent-foreground: 260 50% 40%;
@@ -32,7 +33,7 @@
 
     --border: 220 20% 90%;
     --input: 220 20% 90%;
-    --ring: 235 65% 60%;
+    --ring: 235 60% 54%;
 
     --radius: 0.75rem;
 
@@ -68,8 +69,8 @@
     --sidebar-border: 220 20% 90%;
     --sidebar-ring: 235 65% 60%;
 
-    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
+    --font-sans: 'Plus Jakarta Sans Variable', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono Variable', monospace;
   }
 
   .dark {

@@ -1,12 +1,19 @@
+import { format } from "date-fns";
+
 export interface TeamMember {
   id: string;
   name: string;
   avatar: string;
-  status: "online" | "away" | "offline";
   role: string;
   email: string;
   password: string; // mock only — never do this in production
   isAdmin?: boolean;
+  hasLeft?: boolean; // removed from the office; kept so their answers show a name
+}
+
+export interface Office {
+  id: string;
+  name: string;
 }
 
 export interface SolutionEntry {
@@ -28,16 +35,128 @@ export interface ChatMessage {
   timestamp: Date;
 }
 
+export type ProjectStatus = "active" | "paused" | "completed";
+
 export interface Project {
   id: string;
   name: string;
+  client: string; // "" when there is none
   description: string;
-  status: "active" | "completed";
+  status: ProjectStatus;
   startDate: Date;
   endDate?: Date;
   entries: SolutionEntry[];
+  /** Everyone on the project, leads included. */
   memberIds: string[];
-  groupMessages: ChatMessage[];
+  /** The people who run it. */
+  leadIds: string[];
+  /** What someone new has to do first. "" when nobody wrote it yet. */
+  startHere: string;
+}
+
+export type TaskStatus = "todo" | "in-progress" | "done";
+
+export interface TaskStep {
+  id: string;
+  position: number;
+  text: string;
+  done: boolean;
+  doneById?: string;
+  doneAt?: Date;
+}
+
+/** Something a task needs from the same project: a link, a note or a login. */
+export interface TaskNeed {
+  id: string;
+  linkId?: string;
+  entryId?: string;
+  loginId?: string;
+}
+
+export interface Task {
+  id: string;
+  projectId: string;
+  title: string;
+  details: string;
+  status: TaskStatus;
+  assigneeId?: string;
+  dueDate?: string; // a calendar day, "2027-01-08", so time zones can't move it
+  createdById?: string;
+  createdAt: Date;
+  steps: TaskStep[]; // in order
+  needs: TaskNeed[];
+}
+
+export interface ProjectLink {
+  id: string;
+  projectId: string;
+  title: string;
+  url: string;
+  /** Shown first, on the project's overview. */
+  pinned: boolean;
+  addedById?: string;
+  createdAt: Date;
+}
+
+/** Steps that worked once, kept so the next task can start from them. */
+export interface Guide {
+  id: string;
+  projectId: string;
+  title: string;
+  details: string;
+  steps: string[];
+  createdById?: string;
+  createdAt: Date;
+}
+
+export type LoginKind = "test" | "staging" | "live";
+
+/** A saved login, without its secret. Everyone on the project may see this part. */
+export interface Login {
+  id: string;
+  projectId: string;
+  name: string;
+  url: string; // "" when there is none
+  kind: LoginKind;
+  /** Everyone on the project can open it, besides the people in personIds. */
+  forEveryone: boolean;
+  personIds: string[];
+  /** The day the password should be changed, "2027-01-08". */
+  changeBy?: string;
+  /** Why it has to change, for example because someone left. */
+  changeReason: string;
+  passwordChangedAt: Date;
+  createdById?: string;
+  createdAt: Date;
+}
+
+/** The encrypted part. It is only ever loaded for someone who opens the login. */
+export interface LoginSecret {
+  username: string;
+  password: string;
+  notes: string;
+}
+
+export interface Team {
+  id: string;
+  name: string;
+  personIds: string[];
+}
+
+export type NotificationKind =
+  | "task-given" | "task-done" | "bug-given" | "bug-fixed" | "project-added"
+  | "login-shared" | "login-asked" | "made-admin" | "two-step-reset";
+
+export interface Notification {
+  id: string;
+  kind: NotificationKind;
+  actorId?: string;
+  projectId?: string;
+  /** The task, bug or login. */
+  itemId?: string;
+  title: string;
+  at: Date;
+  read: boolean;
 }
 
 export type BugSeverity = "critical" | "high" | "medium" | "low";
@@ -64,12 +183,15 @@ export interface BugReport {
 }
 
 export const teamMembers: TeamMember[] = [
-  { id: "1", name: "Dulitha Kariyapperuma", avatar: "DK", status: "online", role: "Intern", email: "dulitha@devlog.io", password: "pass123" },
-  { id: "2", name: "Iman Salam", avatar: "CS", status: "online", role: "Associate Engineer", email: "iman@devlog.io", password: "pass123" },
-  { id: "3", name: "Ravindu", avatar: "NP", status: "away", role: "Associate Engineer", email: "ravindu@devlog.io", password: "pass123" },
-  { id: "4", name: "Saviru", avatar: "SL", status: "online", role: "Associate Engineer", email: "saviru@devlog.io", password: "pass123" },
-  { id: "5", name: "Vidam", avatar: "AP", status: "offline", role: "Associate Engineer", email: "vidam@devlog.io", password: "pass123" },
+  { id: "1", name: "Dulitha Kariyapperuma", avatar: "DK", role: "Intern", email: "dulitha@devlog.io", password: "pass123", isAdmin: true },
+  { id: "2", name: "Iman Salam", avatar: "IS", role: "Associate Engineer", email: "iman@devlog.io", password: "pass123" },
+  { id: "3", name: "Ravindu", avatar: "RA", role: "Associate Engineer", email: "ravindu@devlog.io", password: "pass123" },
+  { id: "4", name: "Saviru", avatar: "SA", role: "Associate Engineer", email: "saviru@devlog.io", password: "pass123" },
+  { id: "5", name: "Vidam", avatar: "VI", role: "Associate Engineer", email: "vidam@devlog.io", password: "pass123" },
 ];
+
+/** Who looks online in the demo. */
+export const demoOnline = ["1", "2", "4"];
 
 // ─── Project 1: Dashboard Rebuild (completed) ─────────────────────────────────
 const dashboardEntries: SolutionEntry[] = [
@@ -195,33 +317,117 @@ const gatewayEntries: SolutionEntry[] = [
 
 export const initialProjects: Project[] = [
   {
-    id: "proj-1", name: "Dashboard Rebuild",
+    id: "proj-1", name: "Dashboard Rebuild", client: "Northwind Traders",
     description: "Full rebuild of the internal analytics dashboard — new design system, real-time data hooks, and performance improvements.",
     status: "completed", startDate: new Date("2026-02-12"), endDate: new Date("2026-02-22"),
     entries: dashboardEntries,
-    memberIds: ["1", "2", "3", "4", "5"],
-    groupMessages: [],
+    memberIds: ["1", "2", "3", "4", "5"], leadIds: ["2"], startHere: "",
   },
   {
-    id: "proj-2", name: "Mobile App — React Native",
+    id: "proj-2", name: "Mobile App — React Native", client: "Harbour Foods",
     description: "Cross-platform mobile client for iOS and Android. Covers auth, push notifications, and offline sync.",
     status: "active", startDate: new Date("2026-02-10"),
     entries: mobileEntries,
-    memberIds: ["1", "3", "4"],
-    groupMessages: [],
+    memberIds: ["1", "3", "4"], leadIds: ["1"],
+    startHere: "1. Read the client brief.\n2. Get the code from https://github.com/example/mobile-app and run npm install.\n3. Ask to be added to the staging server login.\n\nThe iPhone build only works on a Mac.",
   },
   {
-    id: "proj-3", name: "API Gateway v2",
+    id: "proj-3", name: "API Gateway v2", client: "",
     description: "Rewriting the API gateway layer with built-in rate limiting, GraphQL subscriptions, and OpenAPI 3.1 validation.",
     status: "active", startDate: new Date("2026-02-05"),
     entries: gatewayEntries,
-    memberIds: ["1", "2", "5"],
-    groupMessages: [],
+    memberIds: ["1", "2", "5"], leadIds: ["5"], startHere: "",
   },
 ];
 
-// Kept for backwards compatibility
-export const solutionEntries = dashboardEntries;
+// ─── Tasks and links ──────────────────────────────────────────────────────────
+// Dates count from today, so the demo never looks out of date.
+const daysFromNow = (days: number) => new Date(Date.now() + days * 86_400_000);
+const dueIn = (days: number) => format(daysFromNow(days), "yyyy-MM-dd");
+
+const demoSteps = (taskId: string, texts: string[], doneCount: number, doneById: string): TaskStep[] =>
+  texts.map((text, i) => ({
+    id: `${taskId}-step-${i + 1}`, position: i + 1, text, done: i < doneCount,
+    ...(i < doneCount && { doneById, doneAt: daysFromNow(-1) }),
+  }));
+
+export const initialLinks: ProjectLink[] = [
+  { id: "link-1", projectId: "proj-2", title: "Client brief", url: "https://docs.google.com/document/d/example", pinned: true, addedById: "1", createdAt: daysFromNow(-9) },
+  { id: "link-2", projectId: "proj-2", title: "Budget", url: "https://docs.google.com/spreadsheets/d/example", pinned: false, addedById: "1", createdAt: daysFromNow(-8) },
+  { id: "link-3", projectId: "proj-2", title: "App screens", url: "https://www.figma.com/file/example", pinned: false, addedById: "3", createdAt: daysFromNow(-6) },
+  { id: "link-4", projectId: "proj-3", title: "Gateway code", url: "https://github.com/example/gateway", pinned: false, addedById: "5", createdAt: daysFromNow(-5) },
+];
+
+export const initialTasks: Task[] = [
+  {
+    id: "task-1", projectId: "proj-2", title: "Renew the push notification certificate",
+    details: "The current certificate stops working soon. Without it, iPhone users get no notifications.",
+    status: "in-progress", assigneeId: "1", dueDate: dueIn(3), createdById: "3", createdAt: daysFromNow(-2),
+    steps: demoSteps("task-1", [
+      "Create the new certificate", "Upload it to the notification service",
+      "Send a test notification", "Write down the new end date",
+    ], 1, "1"),
+    needs: [{ id: "need-1", linkId: "link-1" }, { id: "need-2", entryId: "p2-3" }, { id: "need-4", loginId: "login-1" }],
+  },
+  {
+    id: "task-2", projectId: "proj-2", title: "Send the first test version to the client",
+    details: "", status: "todo", assigneeId: "4", dueDate: dueIn(7), createdById: "1", createdAt: daysFromNow(-1),
+    steps: demoSteps("task-2", ["Build the app", "Upload it to TestFlight", "Email the client"], 0, "4"),
+    needs: [],
+  },
+  {
+    id: "task-3", projectId: "proj-3", title: "Write the gateway setup guide",
+    details: "New developers ask how to run the gateway on their computer.",
+    status: "todo", createdById: "5", createdAt: daysFromNow(-4), steps: [], needs: [{ id: "need-3", linkId: "link-4" }],
+  },
+  {
+    id: "task-4", projectId: "proj-3", title: "Add rate limit headers to normal responses",
+    details: "", status: "done", assigneeId: "5", createdById: "2", createdAt: daysFromNow(-6), steps: [], needs: [],
+  },
+];
+
+export const initialGuides: Guide[] = [
+  {
+    id: "guide-1", projectId: "proj-2", title: "Release a new version", details: "Do this on a Tuesday or Wednesday, never on a Friday.",
+    steps: ["Raise the version number", "Run all tests", "Build the app", "Upload it to both stores", "Tell the client"],
+    createdById: "3", createdAt: daysFromNow(-12),
+  },
+];
+
+// Made-up logins. The real app never sends a password to the browser until
+// someone opens that login.
+export const initialLogins: Login[] = [
+  {
+    id: "login-1", projectId: "proj-2", name: "Staging server", url: "https://staging.example.com", kind: "staging",
+    forEveryone: true, personIds: ["1"], changeReason: "", passwordChangedAt: daysFromNow(-20), createdById: "1", createdAt: daysFromNow(-20),
+  },
+  {
+    id: "login-2", projectId: "proj-2", name: "App store account", url: "https://store.example.com", kind: "live",
+    forEveryone: false, personIds: ["1"], changeBy: dueIn(5), changeReason: "", passwordChangedAt: daysFromNow(-85), createdById: "1", createdAt: daysFromNow(-85),
+  },
+  {
+    id: "login-3", projectId: "proj-2", name: "Notification service", url: "", kind: "live",
+    forEveryone: false, personIds: ["3"], changeReason: "", passwordChangedAt: daysFromNow(-10), createdById: "3", createdAt: daysFromNow(-10),
+  },
+];
+
+export const demoSecrets: Record<string, LoginSecret> = {
+  "login-1": { username: "team@example.com", password: "demo-Lantern-42", notes: "Ask before you restart it." },
+  "login-2": { username: "apps@example.com", password: "demo-Harbour-77", notes: "" },
+  "login-3": { username: "push@example.com", password: "demo-Signal-19", notes: "" },
+};
+
+export const initialTeams: Team[] = [
+  { id: "team-1", name: "Frontend", personIds: ["1", "3"] },
+  { id: "team-2", name: "Backend", personIds: ["2", "5"] },
+  { id: "team-3", name: "QA", personIds: ["4"] },
+];
+
+export const initialNotifications: Notification[] = [
+  { id: "note-1", kind: "task-given", actorId: "3", projectId: "proj-2", itemId: "task-1", title: "Renew the push notification certificate", at: daysFromNow(-1), read: false },
+  { id: "note-2", kind: "login-asked", actorId: "4", projectId: "proj-2", itemId: "login-2", title: "App store account", at: daysFromNow(-2), read: false },
+  { id: "note-3", kind: "bug-given", actorId: "3", projectId: "proj-1", itemId: "bug-7", title: "Calendar date picker returns wrong month on timezone boundary", at: daysFromNow(-8), read: true },
+];
 
 // ─── Mock Bug Reports ─────────────────────────────────────────────────────────
 export const initialBugReports: BugReport[] = [
