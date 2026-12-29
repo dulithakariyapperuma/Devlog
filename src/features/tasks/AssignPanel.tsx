@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { Project, Task } from "@/data/mockData";
-import { assignmentEmail, gmailUrl, mailAppUrl } from "./assignmentEmail";
+import { assignmentEmail, gmailUrl, mailAppUrl } from "@/lib/emails";
 
 const NOBODY = "nobody"; // the select can't hold an empty value
 

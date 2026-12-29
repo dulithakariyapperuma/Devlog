@@ -1,260 +1,176 @@
-import { useState } from "react";
-import { useAuth } from "@/features/auth/AuthContext";
-import { pendingInvite } from "@/lib/invite";
-import { Terminal, Eye, EyeOff, AlertCircle, UserPlus, LogIn } from "lucide-react";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { MailCheck } from "lucide-react";
+import Notice from "@/components/Notice";
+import PasswordInput from "@/components/PasswordInput";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { teamMembers } from "@/data/mockData";
+import { useFormAction } from "@/hooks/use-form-action";
+import { usePageTitle } from "@/hooks/use-page-title";
+import { linkErrorCode } from "@/lib/authLink";
+import { messageOf } from "@/lib/errors";
+import { pendingInvite } from "@/lib/invite";
+import { isSupabaseConfigured } from "@/lib/supabase";
+import { useAuth } from "./AuthContext";
+import AuthFrame from "./AuthFrame";
+import NewPasswordFields, { passwordProblem } from "./NewPasswordFields";
+import { resendConfirmation, sendPasswordReset } from "./authService";
 
-const AVATAR_COLORS = [
-    "from-violet-500 to-indigo-500",
-    "from-emerald-500 to-teal-500",
-    "from-rose-500 to-pink-500",
-    "from-amber-500 to-orange-500",
-    "from-sky-500 to-blue-500",
-];
+/** "confirm" and "reset" say that an email is on its way. */
+type Mode = "login" | "signup" | "forgot" | "confirm" | "reset";
+
+const TITLES: Record<Mode, [string, string]> = {
+    login: ["Welcome back", "Sign in to your office."],
+    signup: ["Create your account", "Next, you'll create your office or join one."],
+    forgot: ["Forgot your password?", "We'll email you a link to choose a new one."],
+    confirm: ["Check your email", "Open the link in it to finish. It can take a minute to arrive."],
+    reset: ["Check your email", "If this email has an account, a link to choose a new password is on its way."],
+};
+
+const DEMO_PEOPLE: [string, string][] = [["1", "Office admin"], ["2", "Project lead"], ["4", "Team member"]];
+
+const linkButton = "text-primary hover:underline underline-offset-2 font-medium";
 
 export default function LoginPage() {
     const { login, register } = useAuth();
-    const [mode, setMode] = useState<"login" | "signup">(pendingInvite() ? "signup" : "login");
-
-    // Shared fields
+    const invited = pendingInvite() !== "";
+    const [mode, setMode] = useState<Mode>(invited && isSupabaseConfigured ? "signup" : "login");
+    const [name, setName] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
-    const [showPassword, setShowPassword] = useState(false);
-    const [error, setError] = useState("");
-    const [loading, setLoading] = useState(false);
+    const [repeated, setRepeated] = useState("");
+    const [notConfirmed, setNotConfirmed] = useState(false);
+    const [sentAgain, setSentAgain] = useState(false);
+    const { busy, error, setError, run } = useFormAction();
+    const [showLinkError, setShowLinkError] = useState(linkErrorCode !== null);
 
-    // Signup-only
-    const [name, setName] = useState("");
-    const [confirmPassword, setConfirmPassword] = useState("");
+    const [title, text] = TITLES[mode];
+    usePageTitle(mode === "signup" ? "Create your account" : "Sign in");
 
-    const reset = () => {
-        setEmail(""); setPassword(""); setName(""); setConfirmPassword(""); setError("");
+    const go = (next: Mode) => {
+        setMode(next); setError(""); setPassword(""); setRepeated(""); setNotConfirmed(false); setSentAgain(false); setShowLinkError(false);
     };
+    const address = email.trim();
 
-    const switchMode = (m: "login" | "signup") => { setMode(m); reset(); };
-
-    const handleLogin = async (e: React.FormEvent) => {
+    const submit = (action: () => Promise<unknown>) => (e: FormEvent) => {
         e.preventDefault();
-        setError(""); setLoading(true);
-        const { success, error: loginError } = await login(email.trim(), password);
-        if (!success) setError(loginError ?? "Invalid email or password.");
-        setLoading(false);
+        setShowLinkError(false);
+        run(action);
     };
 
-    const handleSignup = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setError("");
-        if (!name.trim()) return setError("Please enter your full name.");
-        if (password.length < 6) return setError("Password must be at least 6 characters.");
-        if (password !== confirmPassword) return setError("Passwords do not match.");
-        setLoading(true);
-        const { success, error: regError } = await register(email.trim(), password, name.trim());
-        if (!success) setError(regError ?? "Sign up failed. Please try again.");
-        setLoading(false);
-    };
+    const signIn = submit(async () => {
+        setNotConfirmed(false);
+        try {
+            await login(address, password);
+        } catch (e) {
+            setNotConfirmed((e as { code?: string }).code === "email_not_confirmed");
+            throw e;
+        }
+    });
+    const signUp = submit(async () => {
+        const problem = !name.trim() ? "Please enter your name." : passwordProblem(password, repeated);
+        if (problem) throw new Error(problem);
+        if ((await register(address, password, name.trim())) === "confirm") go("confirm");
+    });
+    const askForLink = submit(async () => {
+        await sendPasswordReset(address);
+        go("reset");
+    });
+    const sendAgain = () => run(async () => {
+        await (mode === "reset" ? sendPasswordReset(address) : resendConfirmation(address));
+        setSentAgain(true);
+    });
 
-    const isLogin = mode === "login";
-    // Preview initials from name for signup avatar
-    const previewInitials = name.trim().split(" ").map(w => w[0]).join("").toUpperCase().slice(0, 2) || "??";
+    const emailField = (
+        <div className="space-y-2">
+            <Label htmlFor="email">Email</Label>
+            <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" required autoComplete="username" />
+        </div>
+    );
+    const submitButton = (label: string, busyLabel: string): ReactNode => (
+        <Button type="submit" className="w-full" disabled={busy}>{busy ? busyLabel : label}</Button>
+    );
 
     return (
-        <div className="min-h-screen flex">
-            {/* ── Left panel — branding ────────────────────────────── */}
-            <div className="hidden lg:flex flex-col justify-between w-1/2 bg-gradient-to-br from-primary/90 via-primary to-indigo-700 p-12">
-                <div className="flex items-center gap-3">
-                    <div className="h-9 w-9 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center">
-                        <Terminal className="h-5 w-5 text-white" />
-                    </div>
-                    <span className="text-2xl font-bold text-white">DevLog</span>
-                </div>
-                <div>
-                    <h1 className="text-4xl font-bold text-white leading-tight mb-4">
-                        Everything about a project,<br />in one place.
-                    </h1>
-                    <p className="text-white/70 text-lg leading-relaxed">
-                        Tasks and their steps, files, notes and chat, open only to the people on the project.
-                    </p>
-                </div>
-                {/* Feature chips */}
-                <div className="flex flex-wrap gap-2">
-                    {["Tasks with steps", "Google Docs and Sheets", "Notes and fixes", "Team chat"].map((f) => (
-                        <span key={f} className="px-3 py-1.5 rounded-full bg-white/10 text-white/80 text-xs font-medium">
-                            {f}
-                        </span>
-                    ))}
-                </div>
-            </div>
+        <AuthFrame>
+            <h1 className="text-2xl font-bold text-foreground">{title}</h1>
+            <p className="text-muted-foreground text-sm mt-1 mb-6">
+                {invited && mode === "signup" ? "You've been invited to an office. Create your account to join it."
+                    : invited && mode === "login" ? "You've been invited to an office. Sign in to join it." : text}
+            </p>
 
-            {/* ── Right panel — form ───────────────────────────────── */}
-            <div className="flex-1 flex items-center justify-center p-8 bg-background">
-                <div className="w-full max-w-sm">
-                    {/* Mobile logo */}
-                    <div className="flex lg:hidden items-center gap-2 mb-8 justify-center">
-                        <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
-                            <Terminal className="h-4 w-4 text-primary-foreground" />
+            {showLinkError && <Notice kind="error" className="mb-5">{messageOf({ code: linkErrorCode === "access_denied" ? "otp_expired" : linkErrorCode, message: "This link didn't work. Please ask for a new one." })}</Notice>}
+            {error && <Notice kind="error" className="mb-5">{error}</Notice>}
+            {sentAgain && !error && <Notice kind="success" className="mb-5">We sent it again.</Notice>}
+
+            {mode === "login" && (
+                <form onSubmit={signIn} className="space-y-4">
+                    {emailField}
+                    <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                            <Label htmlFor="password">Password</Label>
+                            {isSupabaseConfigured && <button type="button" onClick={() => go("forgot")} className={`text-xs ${linkButton}`}>Forgot password?</button>}
                         </div>
-                        <span className="text-xl font-bold text-foreground">DevLog</span>
+                        <PasswordInput id="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
                     </div>
+                    {submitButton("Sign in", "Signing in…")}
+                    {notConfirmed && <Button type="button" variant="outline" className="w-full" disabled={busy} onClick={sendAgain}>Send me the email again</Button>}
+                </form>
+            )}
 
-                    {/* Mode toggle tabs */}
-                    <div className="flex rounded-xl bg-muted/60 p-1 mb-8 gap-1">
-                        <button
-                            onClick={() => switchMode("login")}
-                            className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold transition-all ${isLogin ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
-                        >
-                            <LogIn className="h-3.5 w-3.5" /> Sign In
-                        </button>
-                        <button
-                            onClick={() => switchMode("signup")}
-                            className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold transition-all ${!isLogin ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
-                        >
-                            <UserPlus className="h-3.5 w-3.5" /> Create Account
-                        </button>
+            {mode === "signup" && (
+                <form onSubmit={signUp} className="space-y-4">
+                    <div className="space-y-2">
+                        <Label htmlFor="name">Your name</Label>
+                        <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Maya Perera" required autoComplete="name" maxLength={80} />
                     </div>
+                    {emailField}
+                    <NewPasswordFields password={password} repeated={repeated} onPassword={setPassword} onRepeated={setRepeated} />
+                    {submitButton("Create account", "Creating your account…")}
+                </form>
+            )}
 
-                    <div className="mb-8">
-                        <h2 className="text-2xl font-bold text-foreground">
-                            {isLogin ? "Welcome back" : "Join DevLog"}
-                        </h2>
-                        <p className="text-muted-foreground text-sm mt-1">
-                            {isLogin
-                                ? "Sign in to your workspace"
-                                : pendingInvite()
-                                    ? "You've been invited to an office. Create your account to join it."
-                                    : "Create your account to get started"}
-                        </p>
+            {mode === "forgot" && (
+                <form onSubmit={askForLink} className="space-y-4">
+                    {emailField}
+                    {submitButton("Send the link", "Sending…")}
+                </form>
+            )}
+
+            {(mode === "confirm" || mode === "reset") && (
+                <div className="space-y-4">
+                    <div className="flex items-center gap-3 rounded-xl border border-border bg-card/60 p-4">
+                        <MailCheck className="h-5 w-5 shrink-0 text-primary" />
+                        <p className="min-w-0 text-sm text-foreground">Sent to <span className="font-semibold break-all">{address}</span></p>
                     </div>
-
-                    {/* Signup avatar preview */}
-                    {!isLogin && (
-                        <div className="flex justify-center mb-6">
-                            <div className={`h-16 w-16 rounded-2xl bg-gradient-to-br ${AVATAR_COLORS[0]} flex items-center justify-center text-xl font-bold text-white shadow-lg transition-all`}>
-                                {previewInitials}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Error */}
-                    {error && (
-                        <div className="flex items-center gap-2 text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2.5 mb-5">
-                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                            {error}
-                        </div>
-                    )}
-
-                    {/* ── Login Form ── */}
-                    {isLogin ? (
-                        <form onSubmit={handleLogin} className="space-y-4">
-                            <div className="space-y-2">
-                                <Label>Email</Label>
-                                <Input
-                                    type="email"
-                                    value={email}
-                                    onChange={(e) => setEmail(e.target.value)}
-                                    placeholder="you@company.com"
-                                    required
-                                    autoComplete="email"
-                                />
-                            </div>
-                            <div className="space-y-2">
-                                <Label>Password</Label>
-                                <div className="relative">
-                                    <Input
-                                        type={showPassword ? "text" : "password"}
-                                        value={password}
-                                        onChange={(e) => setPassword(e.target.value)}
-                                        placeholder="••••••••"
-                                        required
-                                        autoComplete="current-password"
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowPassword((v) => !v)}
-                                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                                    >
-                                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                                    </button>
-                                </div>
-                            </div>
-                            <Button type="submit" className="w-full gap-2 mt-2" disabled={loading}>
-                                {loading ? (
-                                    <><span className="h-4 w-4 border-2 border-primary-foreground border-t-transparent rounded-full animate-spin" />Signing in…</>
-                                ) : (
-                                    <><LogIn className="h-4 w-4" />Sign In</>
-                                )}
-                            </Button>
-                        </form>
-                    ) : (
-                        /* ── Signup Form ── */
-                        <form onSubmit={handleSignup} className="space-y-4">
-                            <div className="space-y-2">
-                                <Label>Full Name</Label>
-                                <Input
-                                    value={name}
-                                    onChange={(e) => setName(e.target.value)}
-                                    placeholder="e.g. Dulitha Kariyapperuma"
-                                    required
-                                    autoComplete="name"
-                                />
-                            </div>
-                            <div className="space-y-2">
-                                <Label>Email</Label>
-                                <Input
-                                    type="email"
-                                    value={email}
-                                    onChange={(e) => setEmail(e.target.value)}
-                                    placeholder="you@company.com"
-                                    required
-                                    autoComplete="email"
-                                />
-                            </div>
-                            <div className="space-y-2">
-                                <Label>Password <span className="text-muted-foreground font-normal text-xs">(min 6 chars)</span></Label>
-                                <div className="relative">
-                                    <Input
-                                        type={showPassword ? "text" : "password"}
-                                        value={password}
-                                        onChange={(e) => setPassword(e.target.value)}
-                                        placeholder="••••••••"
-                                        required
-                                        autoComplete="new-password"
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowPassword((v) => !v)}
-                                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                                    >
-                                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                                    </button>
-                                </div>
-                            </div>
-                            <div className="space-y-2">
-                                <Label>Confirm Password</Label>
-                                <Input
-                                    type={showPassword ? "text" : "password"}
-                                    value={confirmPassword}
-                                    onChange={(e) => setConfirmPassword(e.target.value)}
-                                    placeholder="••••••••"
-                                    required
-                                    autoComplete="new-password"
-                                />
-                            </div>
-                            <Button type="submit" className="w-full gap-2 mt-2" disabled={loading}>
-                                {loading ? (
-                                    <><span className="h-4 w-4 border-2 border-primary-foreground border-t-transparent rounded-full animate-spin" />Creating account…</>
-                                ) : (
-                                    <><UserPlus className="h-4 w-4" />Create Account</>
-                                )}
-                            </Button>
-                            <p className="text-[11px] text-muted-foreground text-center">
-                                Next, you'll create your office or join one.
-                            </p>
-                        </form>
-                    )}
+                    <p className="text-sm text-muted-foreground">Nothing there? Look in your spam folder, or send it again.</p>
+                    <Button variant="outline" className="w-full" disabled={busy} onClick={sendAgain}>{busy ? "Sending…" : "Send it again"}</Button>
                 </div>
-            </div>
-        </div>
+            )}
+
+            {isSupabaseConfigured ? (
+                <p className="text-sm text-muted-foreground text-center mt-6">
+                    {mode === "login"
+                        ? <>New here? <button onClick={() => go("signup")} className={linkButton}>Create an account</button></>
+                        : <button onClick={() => go("login")} className={linkButton}>{mode === "signup" ? "I already have an account" : "Back to sign in"}</button>}
+                </p>
+            ) : (
+                <section className="mt-8 rounded-xl border border-border bg-card/60 p-4" aria-label="Demo">
+                    <p className="text-sm font-semibold text-foreground">This is a demo</p>
+                    <p className="text-xs text-muted-foreground mt-1 mb-3">Look around as one of these people. Nothing is saved.</p>
+                    <div className="grid gap-2">
+                        {DEMO_PEOPLE.map(([id, what]) => {
+                            const person = teamMembers.find((m) => m.id === id)!;
+                            return (
+                                <Button key={id} variant="outline" className="justify-between gap-3" disabled={busy} onClick={() => run(() => login(person.email, person.password))}>
+                                    <span className="truncate">{person.name}</span> <span className="text-xs font-normal text-muted-foreground shrink-0">{what}</span>
+                                </Button>
+                            );
+                        })}
+                    </div>
+                </section>
+            )}
+        </AuthFrame>
     );
 }

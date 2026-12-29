@@ -1,605 +1,67 @@
-import { useState, useMemo } from "react";
-import {
-    Bug, Plus, AlertTriangle, Flame, ChevronDown, ChevronUp,
-    CheckCircle2, Clock, XCircle, Eye, Search, Filter,
-    Layers, User, Calendar, SlidersHorizontal, ArrowUpRight,
-    Info, ListChecks, Lightbulb, Camera, X
-} from "lucide-react";
-import { format } from "date-fns";
-import {
-    type BugReport, type BugSeverity, type BugPriority, type BugStatus, type Project
-} from "@/data/mockData";
-import { useAuth } from "@/features/auth/AuthContext";
+import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Bug, Plus } from "lucide-react";
 import { useWorkspace } from "@/app/WorkspaceContext";
-import ConfirmDelete from "@/components/ConfirmDelete";
 import EmptyState from "@/components/EmptyState";
-import { avatarColor } from "@/lib/avatar";
+import FilterChips from "@/components/FilterChips";
+import Notice from "@/components/Notice";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import type { BugReport, Project } from "@/data/mockData";
+import BugCard from "./BugCard";
+import { PRIORITIES, SEVERITIES } from "./labels";
 
-// ── helpers ──────────────────────────────────────────────────────────────────
-
-const severityConfig: Record<BugSeverity, { label: string; color: string; dot: string; icon: React.ReactNode }> = {
-    critical: {
-        label: "Critical", color: "bg-red-500/15 text-red-400 border border-red-500/25",
-        dot: "bg-red-500", icon: <Flame className="h-3 w-3" />,
-    },
-    high: {
-        label: "High", color: "bg-orange-500/15 text-orange-400 border border-orange-500/25",
-        dot: "bg-orange-400", icon: <AlertTriangle className="h-3 w-3" />,
-    },
-    medium: {
-        label: "Medium", color: "bg-amber-400/15 text-amber-400 border border-amber-400/25",
-        dot: "bg-amber-400", icon: <Info className="h-3 w-3" />,
-    },
-    low: {
-        label: "Low", color: "bg-sky-400/15 text-sky-400 border border-sky-400/25",
-        dot: "bg-sky-400", icon: <Info className="h-3 w-3" />,
-    },
+const isUnfixed = (bug: BugReport) => bug.status === "open" || bug.status === "in-review";
+const order = (labels: object, value: string) => Object.keys(labels).indexOf(value);
+const SORTS: Record<string, [string, (a: BugReport, b: BugReport) => number]> = {
+    newest: ["Newest first", (a, b) => b.timestamp.getTime() - a.timestamp.getTime()],
+    severity: ["Worst first", (a, b) => order(SEVERITIES, a.severity) - order(SEVERITIES, b.severity)],
+    priority: ["Fix first", (a, b) => order(PRIORITIES, a.priority) - order(PRIORITIES, b.priority)],
 };
 
-const priorityConfig: Record<BugPriority, { label: string; color: string }> = {
-    urgent: { label: "🚨 Urgent", color: "text-red-400" },
-    high: { label: "⬆ High", color: "text-orange-400" },
-    normal: { label: "➡ Normal", color: "text-muted-foreground" },
-    low: { label: "⬇ Low", color: "text-sky-400" },
-};
-
-const statusConfig: Record<BugStatus, { label: string; color: string; icon: React.ReactNode }> = {
-    open: { label: "Open", color: "bg-red-500/10 text-red-400 border border-red-500/20", icon: <Bug className="h-3 w-3" /> },
-    "in-review": { label: "In Review", color: "bg-amber-400/10 text-amber-400 border border-amber-400/20", icon: <Eye className="h-3 w-3" /> },
-    resolved: { label: "Resolved", color: "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20", icon: <CheckCircle2 className="h-3 w-3" /> },
-    closed: { label: "Closed", color: "bg-muted/60 text-muted-foreground border border-border", icon: <XCircle className="h-3 w-3" /> },
-};
-
-// ── Bug Form Modal ─────────────────────────────────────────────────────────────
-interface BugFormProps {
-    project: Project;
-    onSubmit: (bug: BugReport) => void;
-    onClose: () => void;
-}
-
-export function BugFormModal({ project, onSubmit, onClose }: BugFormProps) {
-    const { currentUser, allMembers } = useAuth();
-    // Only people who can open the project can be given its bugs.
-    const people = allMembers.filter((m) => project.memberIds.includes(m.id));
-    const [form, setForm] = useState({
-        title: "",
-        description: "",
-        stepsToReproduce: "",
-        expectedBehavior: "",
-        actualBehavior: "",
-        severity: "high" as BugSeverity,
-        priority: "high" as BugPriority,
-        module: "",
-        assigneeId: "",
-        screenshotNote: "",
-    });
-    const [error, setError] = useState("");
-
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!form.title.trim() || !form.description.trim() || !form.module.trim()) {
-            setError("Please fill in the title, area and description.");
-            return;
-        }
-        if (!currentUser) return;
-        const now = new Date();
-        onSubmit({
-            ...form,
-            id: crypto.randomUUID(),
-            projectId: project.id,
-            status: "open",
-            reportedById: currentUser.id,
-            timestamp: now,
-            updatedAt: now,
-            assigneeId: form.assigneeId || undefined,
-            stepsToReproduce: form.stepsToReproduce || undefined,
-            expectedBehavior: form.expectedBehavior || undefined,
-            actualBehavior: form.actualBehavior || undefined,
-            screenshotNote: form.screenshotNote || undefined,
-        });
-        onClose();
-    };
-
-    const set = (key: string, val: string) => setForm((p) => ({ ...p, [key]: val }));
-
-    return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
-            <div className="relative z-10 glass-card rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl">
-                {/* Header */}
-                <div className="flex items-center justify-between px-6 pt-6 pb-4 border-b border-border/60">
-                    <div className="flex items-center gap-3">
-                        <div className="h-9 w-9 rounded-xl bg-red-500/15 border border-red-500/25 flex items-center justify-center">
-                            <Bug className="h-4.5 w-4.5 text-red-400" />
-                        </div>
-                        <div>
-                            <h2 className="text-base font-bold text-foreground">Report a bug</h2>
-                            <p className="text-xs text-muted-foreground">{project.name}</p>
-                        </div>
-                    </div>
-                    <button onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg hover:bg-muted/50 transition-colors">
-                        <X className="h-4 w-4 text-muted-foreground" />
-                    </button>
-                </div>
-
-                <form onSubmit={handleSubmit} className="p-6 space-y-4">
-                    {error && (
-                        <div className="flex items-center gap-2 text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
-                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                            {error}
-                        </div>
-                    )}
-
-                    {/* Title */}
-                    <div>
-                        <label htmlFor="bug-title" className="text-xs font-semibold text-muted-foreground mb-1.5 block">Title *</label>
-                        <input
-                            id="bug-title"
-                            className="w-full rounded-xl bg-muted/40 border border-border px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary/40 transition-all"
-                            placeholder="e.g. The pay button does nothing"
-                            value={form.title}
-                            onChange={(e) => set("title", e.target.value)}
-                        />
-                    </div>
-
-                    <div>
-                        <label htmlFor="bug-area" className="text-xs font-semibold text-muted-foreground mb-1.5 block">Area *</label>
-                        <input
-                            id="bug-area"
-                            className="w-full rounded-xl bg-muted/40 border border-border px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
-                            placeholder="Where is it? e.g. Checkout page"
-                            value={form.module}
-                            onChange={(e) => set("module", e.target.value)}
-                        />
-                    </div>
-
-                    {/* Row: severity + priority + assignee */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div>
-                            <label className="text-xs font-semibold text-muted-foreground mb-1.5 block">Severity *</label>
-                            <select
-                                className="w-full rounded-xl bg-muted/40 border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
-                                value={form.severity}
-                                onChange={(e) => set("severity", e.target.value)}
-                            >
-                                <option value="critical">Critical</option>
-                                <option value="high">High</option>
-                                <option value="medium">Medium</option>
-                                <option value="low">Low</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label className="text-xs font-semibold text-muted-foreground mb-1.5 block">Priority *</label>
-                            <select
-                                className="w-full rounded-xl bg-muted/40 border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
-                                value={form.priority}
-                                onChange={(e) => set("priority", e.target.value)}
-                            >
-                                <option value="urgent">Urgent</option>
-                                <option value="high">High</option>
-                                <option value="normal">Normal</option>
-                                <option value="low">Low</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label className="text-xs font-semibold text-muted-foreground mb-1.5 block">Assign To</label>
-                            <select
-                                className="w-full rounded-xl bg-muted/40 border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
-                                value={form.assigneeId}
-                                onChange={(e) => set("assigneeId", e.target.value)}
-                            >
-                                <option value="">Unassigned</option>
-                                {people.map((m) => (
-                                    <option key={m.id} value={m.id}>{m.name}</option>
-                                ))}
-                            </select>
-                        </div>
-                    </div>
-
-                    {/* Description */}
-                    <div>
-                        <label htmlFor="bug-description" className="text-xs font-semibold text-muted-foreground mb-1.5 block">Description *</label>
-                        <textarea
-                            id="bug-description"
-                            rows={3}
-                            className="w-full rounded-xl bg-muted/40 border border-border px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none transition-all"
-                            placeholder="Describe the bug in detail..."
-                            value={form.description}
-                            onChange={(e) => set("description", e.target.value)}
-                        />
-                    </div>
-
-                    {/* Steps to reproduce */}
-                    <div>
-                        <label className="text-xs font-semibold text-muted-foreground mb-1.5 block">Steps to Reproduce</label>
-                        <textarea
-                            rows={3}
-                            className="w-full rounded-xl bg-muted/40 border border-border px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none font-mono transition-all"
-                            placeholder={"1. Go to ...\n2. Click on ...\n3. See error"}
-                            value={form.stepsToReproduce}
-                            onChange={(e) => set("stepsToReproduce", e.target.value)}
-                        />
-                    </div>
-
-                    {/* Expected / Actual */}
-                    <div className="grid grid-cols-2 gap-3">
-                        <div>
-                            <label className="text-xs font-semibold text-muted-foreground mb-1.5 block">Expected Behavior</label>
-                            <textarea
-                                rows={2}
-                                className="w-full rounded-xl bg-muted/40 border border-border px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none transition-all"
-                                placeholder="What should happen?"
-                                value={form.expectedBehavior}
-                                onChange={(e) => set("expectedBehavior", e.target.value)}
-                            />
-                        </div>
-                        <div>
-                            <label className="text-xs font-semibold text-muted-foreground mb-1.5 block">Actual Behavior</label>
-                            <textarea
-                                rows={2}
-                                className="w-full rounded-xl bg-muted/40 border border-border px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none transition-all"
-                                placeholder="What actually happens?"
-                                value={form.actualBehavior}
-                                onChange={(e) => set("actualBehavior", e.target.value)}
-                            />
-                        </div>
-                    </div>
-
-                    {/* Screenshot note */}
-                    <div>
-                        <label className="text-xs font-semibold text-muted-foreground mb-1.5 block">Screenshot / Recording Note</label>
-                        <input
-                            className="w-full rounded-xl bg-muted/40 border border-border px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
-                            placeholder="e.g. Shared in #qa-bugs, or device info"
-                            value={form.screenshotNote}
-                            onChange={(e) => set("screenshotNote", e.target.value)}
-                        />
-                    </div>
-
-                    {/* Actions */}
-                    <div className="flex justify-end gap-3 pt-2">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="px-4 py-2.5 rounded-xl text-sm font-medium text-muted-foreground hover:bg-muted/50 transition-colors"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            type="submit"
-                            className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white text-sm font-semibold transition-all shadow-lg shadow-red-500/25"
-                        >
-                            <Bug className="h-3.5 w-3.5" />
-                            Report bug
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    );
-}
-
-// ── Bug Card ─────────────────────────────────────────────────────────────────
-function BugCard({
-    bug, everyone, onStatusChange, onDelete,
-}: {
-    bug: BugReport;
-    everyone: ReturnType<typeof useAuth>["everyone"];
-    onStatusChange: (id: string, status: BugStatus) => void;
-    onDelete: (id: string) => void;
-}) {
-    const [expanded, setExpanded] = useState(false);
-    const sev = severityConfig[bug.severity];
-    const pri = priorityConfig[bug.priority];
-    const sta = statusConfig[bug.status];
-    const reporter = everyone.find((m) => m.id === bug.reportedById);
-    const assignee = everyone.find((m) => m.id === bug.assigneeId);
-    const reporterColor = avatarColor(reporter?.id ?? "");
-    const assigneeColor = avatarColor(assignee?.id ?? "");
-
-    const nextStatusMap: Record<BugStatus, BugStatus | null> = {
-        open: "in-review",
-        "in-review": "resolved",
-        resolved: "closed",
-        closed: null,
-    };
-    const next = nextStatusMap[bug.status];
-
-    return (
-        <div className={`glass-card rounded-2xl overflow-hidden hover:shadow-xl hover:-translate-y-0.5 transition-all duration-300 group
-      ${bug.severity === "critical" ? "border-l-[3px] border-l-red-500/70" :
-                bug.severity === "high" ? "border-l-[3px] border-l-orange-400/70" :
-                    bug.severity === "medium" ? "border-l-[3px] border-l-amber-400/70" :
-                        "border-l-[3px] border-l-sky-400/70"}`}
-        >
-            {/* Top accent strip */}
-            <div className={`h-0.5 w-full bg-gradient-to-r
-        ${bug.severity === "critical" ? "from-red-500/0 via-red-500 to-red-500/0" :
-                    bug.severity === "high" ? "from-orange-400/0 via-orange-400 to-orange-400/0" :
-                        bug.severity === "medium" ? "from-amber-400/0 via-amber-400 to-amber-400/0" :
-                            "from-sky-400/0 via-sky-400 to-sky-400/0"}`}
-            />
-
-            <div className="p-5">
-                {/* Row 1: reporter + status + severity */}
-                <div className="flex items-center gap-3 mb-3">
-                    <div
-                        className={`h-8 w-8 rounded-full bg-gradient-to-br ${reporterColor} flex items-center justify-center text-[10px] font-bold text-white shrink-0`}
-                        title={`Reported by ${reporter?.name}`}
-                    >
-                        {reporter?.avatar ?? "QA"}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-foreground truncate">{reporter?.name ?? "Unknown"}</p>
-                        <p className="text-[10px] text-muted-foreground/70">{format(bug.timestamp, "dd MMM yyyy · HH:mm")}</p>
-                    </div>
-                    <span className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${sev.color}`}>
-                        {sev.icon} {sev.label}
-                    </span>
-                    <span className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${sta.color}`}>
-                        {sta.icon} {sta.label}
-                    </span>
-                </div>
-
-                {/* Title */}
-                <h3 className="font-bold text-[15px] text-foreground mb-2 leading-snug">{bug.title}</h3>
-
-                {/* Meta chips */}
-                <div className="flex flex-wrap items-center gap-2 mb-3">
-                    <span className="flex items-center gap-1 text-[10px] font-semibold text-muted-foreground bg-muted/60 px-2 py-0.5 rounded-md border border-border">
-                        <Layers className="h-2.5 w-2.5" /> {bug.module}
-                    </span>
-                    <span className={`text-[10px] font-semibold ${pri.color}`}>{pri.label}</span>
-                    {assignee && (
-                        <span className="flex items-center gap-1 text-[10px] font-semibold text-muted-foreground">
-                            <div className={`h-4 w-4 rounded-full bg-gradient-to-br ${assigneeColor} flex items-center justify-center text-[7px] font-bold text-white`}>
-                                {assignee.avatar}
-                            </div>
-                            {assignee.name}
-                        </span>
-                    )}
-                    {!assignee && (
-                        <span className="text-[10px] text-muted-foreground/60 italic">Unassigned</span>
-                    )}
-                </div>
-
-                {/* Description excerpt */}
-                <p className="text-[13px] text-muted-foreground leading-relaxed line-clamp-2 mb-3">{bug.description}</p>
-
-                {/* Expandable detail */}
-                {expanded && (
-                    <div className="mt-3 space-y-3 border-t border-border/60 pt-3 animate-in fade-in slide-in-from-top-2 duration-200">
-                        {bug.stepsToReproduce && (
-                            <div className="bg-muted/30 rounded-xl p-3">
-                                <p className="flex items-center gap-1.5 text-[10px] font-bold text-foreground mb-2 uppercase tracking-wide">
-                                    <ListChecks className="h-3 w-3" /> Steps to Reproduce
-                                </p>
-                                <pre className="text-[11px] text-muted-foreground leading-relaxed whitespace-pre-wrap font-mono">
-                                    {bug.stepsToReproduce}
-                                </pre>
-                            </div>
-                        )}
-                        {(bug.expectedBehavior || bug.actualBehavior) && (
-                            <div className="grid grid-cols-2 gap-3">
-                                {bug.expectedBehavior && (
-                                    <div className="bg-emerald-500/5 border border-emerald-500/15 rounded-xl p-3">
-                                        <p className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-400 mb-1.5 uppercase tracking-wide">
-                                            <Lightbulb className="h-3 w-3" /> Expected
-                                        </p>
-                                        <p className="text-[11px] text-muted-foreground leading-relaxed">{bug.expectedBehavior}</p>
-                                    </div>
-                                )}
-                                {bug.actualBehavior && (
-                                    <div className="bg-red-500/5 border border-red-500/15 rounded-xl p-3">
-                                        <p className="flex items-center gap-1.5 text-[10px] font-bold text-red-400 mb-1.5 uppercase tracking-wide">
-                                            <AlertTriangle className="h-3 w-3" /> Actual
-                                        </p>
-                                        <p className="text-[11px] text-muted-foreground leading-relaxed">{bug.actualBehavior}</p>
-                                    </div>
-                                )}
-                            </div>
-                        )}
-                        {bug.screenshotNote && (
-                            <div className="flex items-start gap-2 bg-sky-500/5 border border-sky-500/15 rounded-xl px-3 py-2">
-                                <Camera className="h-3 w-3 text-sky-400 shrink-0 mt-0.5" />
-                                <p className="text-[11px] text-sky-400">{bug.screenshotNote}</p>
-                            </div>
-                        )}
-                        <p className="text-[10px] text-muted-foreground/50">
-                            Last updated: {format(bug.updatedAt, "dd MMM yyyy · HH:mm")}
-                        </p>
-                    </div>
-                )}
-
-                {/* Footer actions */}
-                <div className="flex items-center gap-2 mt-3 pt-3 border-t border-border/40">
-                    <button
-                        onClick={() => setExpanded((v) => !v)}
-                        className="flex items-center gap-1 text-[11px] font-semibold text-muted-foreground hover:text-primary transition-colors"
-                    >
-                        {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                        {expanded ? "Collapse" : "View Details"}
-                    </button>
-                    {next && (
-                        <button
-                            onClick={() => onStatusChange(bug.id, next)}
-                            className="ml-auto flex items-center gap-1 text-[11px] font-semibold px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary transition-colors"
-                        >
-                            <ArrowUpRight className="h-3 w-3" />
-                            Mark as {statusConfig[next].label}
-                        </button>
-                    )}
-                    <ConfirmDelete title="Delete this bug?" text="This can't be undone. To keep a record of it, mark it as closed instead." onConfirm={() => onDelete(bug.id)}>
-                        <button
-                            className={`${next ? "" : "ml-auto"} p-1.5 rounded-lg sm:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 transition-all`}
-                            aria-label="Delete bug"
-                        >
-                            <X className="h-3.5 w-3.5 text-muted-foreground hover:text-destructive" />
-                        </button>
-                    </ConfirmDelete>
-                </div>
-            </div>
-        </div>
-    );
-}
-
-// ── The Bugs tab ──────────────────────────────────────────────────────────────
-
+/** The project's bugs. "?bug=ID" shows one of them, whatever the filters say. */
 export default function BugsTab({ project, onAdd }: { project: Project; onAdd: () => void }) {
-    const { everyone } = useAuth();
-    const { bugs: allBugs, editBug, deleteBug } = useWorkspace();
-    const [searchQ, setSearchQ] = useState("");
-    const [filterStatus, setFilterStatus] = useState<BugStatus | "all">("all");
-    const [filterSeverity, setFilterSeverity] = useState<BugSeverity | "all">("all");
-    const [sortBy, setSortBy] = useState<"newest" | "severity" | "priority">("newest");
-    const bugs = useMemo(() => allBugs.filter((b) => b.projectId === project.id), [allBugs, project.id]);
+    const workspace = useWorkspace();
+    const [params, setParams] = useSearchParams();
+    const [search, setSearch] = useState("");
+    const [view, setView] = useState("unfixed");
+    const [sort, setSort] = useState("newest");
+    const bugs = useMemo(() => workspace.bugs.filter((b) => b.projectId === project.id), [workspace.bugs, project.id]);
+    const pointed = bugs.find((b) => b.id === params.get("bug"));
 
-    const filtered = useMemo(() => {
-        let list = [...bugs];
-        if (searchQ.trim()) {
-            const q = searchQ.toLowerCase();
-            list = list.filter((b) =>
-                b.title.toLowerCase().includes(q) ||
-                b.description.toLowerCase().includes(q) ||
-                b.module.toLowerCase().includes(q)
-            );
-        }
-        if (filterStatus !== "all") list = list.filter((b) => b.status === filterStatus);
-        if (filterSeverity !== "all") list = list.filter((b) => b.severity === filterSeverity);
-
-        const sevOrder: BugSeverity[] = ["critical", "high", "medium", "low"];
-        const priOrder: BugPriority[] = ["urgent", "high", "normal", "low"];
-        if (sortBy === "newest") list.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-        if (sortBy === "severity") list.sort((a, b) => sevOrder.indexOf(a.severity) - sevOrder.indexOf(b.severity));
-        if (sortBy === "priority") list.sort((a, b) => priOrder.indexOf(a.priority) - priOrder.indexOf(b.priority));
-        return list;
-    }, [bugs, searchQ, filterStatus, filterSeverity, sortBy]);
-
-    // Stats
-    const openCount = bugs.filter((b) => b.status === "open").length;
-    const inReviewCount = bugs.filter((b) => b.status === "in-review").length;
-    const resolvedCount = bugs.filter((b) => b.status === "resolved").length;
-    const criticalCount = bugs.filter((b) => b.severity === "critical" && b.status === "open").length;
-
-    const newButton = (
-        <button
-            onClick={onAdd}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white text-sm font-semibold transition-colors shrink-0"
-        >
-            <Plus className="h-4 w-4" />
-            Report a bug
-        </button>
-    );
-
+    const newButton = <Button className="gap-2" onClick={onAdd}><Plus className="h-4 w-4" /> Report a bug</Button>;
     if (bugs.length === 0) return (
-        <EmptyState icon={Bug} title="No bugs reported" text="Found something broken? Write it down here and give it to someone on the project.">
-            {newButton}
-        </EmptyState>
+        <EmptyState icon={Bug} title="No bugs reported" text="Found something broken? Write it down here and give it to someone on the project.">{newButton}</EmptyState>
     );
+
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = pointed ? [pointed] : bugs
+        .filter((b) => view === "all" || isUnfixed(b) === (view === "unfixed"))
+        .filter((b) => words.every((w) => `${b.title} ${b.description} ${b.module}`.toLowerCase().includes(w)))
+        .sort(SORTS[sort][1]);
+    const unfixed = bugs.filter(isUnfixed);
+    const critical = unfixed.filter((b) => b.severity === "critical").length;
 
     return (
-        <div className="space-y-5">
-            <div className="flex justify-end">{newButton}</div>
-
-            {/* Critical alert banner */}
-            {criticalCount > 0 && (
-                <div className="flex items-center gap-3 px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/30">
-                    <Flame className="h-4 w-4 text-red-400 shrink-0" />
-                    <p className="text-sm font-semibold text-red-400">
-                        {criticalCount} critical bug{criticalCount > 1 ? "s are" : " is"} still open.
-                    </p>
-                </div>
-            )}
-
-            {/* Stats row */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                {[
-                    { label: "Open", value: openCount, icon: <Bug className="h-4 w-4" />, color: "text-red-400", bg: "bg-red-500/10 border-red-500/20" },
-                    { label: "In Review", value: inReviewCount, icon: <Eye className="h-4 w-4" />, color: "text-amber-400", bg: "bg-amber-400/10 border-amber-400/20" },
-                    { label: "Resolved", value: resolvedCount, icon: <CheckCircle2 className="h-4 w-4" />, color: "text-emerald-400", bg: "bg-emerald-500/10 border-emerald-500/20" },
-                    { label: "All", value: bugs.length, icon: <SlidersHorizontal className="h-4 w-4" />, color: "text-primary", bg: "bg-primary/10 border-primary/20" },
-                ].map((s) => (
-                    <div key={s.label} className={`glass-card rounded-xl p-4 border ${s.bg}`}>
-                        <div className={`flex items-center gap-2 ${s.color} mb-1`}>
-                            {s.icon}
-                            <span className="text-xs font-semibold">{s.label}</span>
-                        </div>
-                        <p className={`text-2xl font-bold ${s.color}`}>{s.value}</p>
-                    </div>
-                ))}
+        <>
+            {critical > 0 && !pointed && <div className="mb-4"><Notice kind="error">{critical === 1 ? "1 critical bug is" : `${critical} critical bugs are`} not fixed yet.</Notice></div>}
+            <div className="flex flex-wrap items-center gap-3 mb-5">
+                {pointed ? <Button variant="outline" onClick={() => setParams({})}>Show all bugs</Button> : (
+                    <>
+                        <FilterChips value={view} onChange={setView} options={[["unfixed", `To fix (${unfixed.length})`], ["fixed", `Fixed (${bugs.length - unfixed.length})`], ["all", "All"]]} />
+                        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a bug" aria-label="Find a bug" className="flex-1 min-w-[10rem] max-w-xs" />
+                        <Select value={sort} onValueChange={setSort}>
+                            <SelectTrigger className="w-36" aria-label="Order"><SelectValue /></SelectTrigger>
+                            <SelectContent>{Object.entries(SORTS).map(([id, [label]]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}</SelectContent>
+                        </Select>
+                    </>
+                )}
+                <div className="ml-auto">{newButton}</div>
             </div>
-
-            {/* Filters */}
-            <div className="glass-card rounded-xl p-3 flex flex-wrap gap-3 items-center">
-                {/* Search */}
-                <div className="flex items-center gap-2 flex-1 min-w-[180px] bg-muted/40 rounded-lg px-3 py-2 border border-border">
-                    <Search className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                    <input
-                        className="bg-transparent text-sm text-foreground placeholder:text-muted-foreground/60 focus:outline-none flex-1"
-                        placeholder="Search bugs..."
-                        value={searchQ}
-                        onChange={(e) => setSearchQ(e.target.value)}
-                    />
-                </div>
-
-                {/* Status filter */}
-                <select
-                    className="rounded-lg bg-muted/40 border border-border px-3 py-2 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
-                    value={filterStatus}
-                    onChange={(e) => setFilterStatus(e.target.value as BugStatus | "all")}
-                >
-                    <option value="all">All Statuses</option>
-                    <option value="open">Open</option>
-                    <option value="in-review">In Review</option>
-                    <option value="resolved">Resolved</option>
-                    <option value="closed">Closed</option>
-                </select>
-
-                {/* Severity filter */}
-                <select
-                    className="rounded-lg bg-muted/40 border border-border px-3 py-2 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
-                    value={filterSeverity}
-                    onChange={(e) => setFilterSeverity(e.target.value as BugSeverity | "all")}
-                >
-                    <option value="all">All Severities</option>
-                    <option value="critical">Critical</option>
-                    <option value="high">High</option>
-                    <option value="medium">Medium</option>
-                    <option value="low">Low</option>
-                </select>
-
-                {/* Sort */}
-                <select
-                    className="rounded-lg bg-muted/40 border border-border px-3 py-2 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                >
-                    <option value="newest">Newest First</option>
-                    <option value="severity">By Severity</option>
-                    <option value="priority">By Priority</option>
-                </select>
-
-                <span className="text-xs text-muted-foreground ml-auto">
-                    {filtered.length} bug{filtered.length !== 1 ? "s" : ""}
-                </span>
-            </div>
-
-            {/* Bug list */}
-            {filtered.length > 0 ? (
-                <div className="grid gap-4 md:grid-cols-2">
-                    {filtered.map((bug) => (
-                        <BugCard
-                            key={bug.id}
-                            bug={bug}
-                            everyone={everyone}
-                            onStatusChange={(id, status) => editBug(id, { status })}
-                            onDelete={deleteBug}
-                        />
-                    ))}
-                </div>
-            ) : (
-                <p className="py-16 text-center text-sm text-muted-foreground">No bugs match.</p>
-            )}
-        </div>
+            {shown.length === 0
+                ? <p className="py-16 text-center text-sm text-muted-foreground">{search ? "No bugs match." : view === "unfixed" ? "Nothing to fix right now." : "Nothing here yet."}</p>
+                : <ul className="grid gap-4 lg:grid-cols-2 items-start">{shown.map((bug) => <BugCard key={bug.id} bug={bug} project={project} startsOpen={bug === pointed} />)}</ul>}
+        </>
     );
 }

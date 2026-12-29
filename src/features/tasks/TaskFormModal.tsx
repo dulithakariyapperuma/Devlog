@@ -4,7 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import type { Task } from "@/data/mockData";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useWorkspace } from "@/app/WorkspaceContext";
+import type { Guide, Task } from "@/data/mockData";
 import { useAuth } from "@/features/auth/AuthContext";
 import { linesToSteps, newSteps } from "./steps";
 
@@ -12,24 +14,35 @@ interface Props {
     /** Leave out to create a new task. */
     task?: Task;
     projectId: string;
+    /** A new task can start with the steps of a guide. */
+    guide?: Guide;
     open: boolean;
     onOpenChange: (open: boolean) => void;
     onSubmit: (task: Task) => void;
 }
 
-export default function TaskFormModal({ task, projectId, open, onOpenChange, onSubmit }: Props) {
+export default function TaskFormModal({ task, projectId, guide, open, onOpenChange, onSubmit }: Props) {
     const { currentUser } = useAuth();
+    const { guides } = useWorkspace();
+    const choices = task ? [] : guides.filter((g) => g.projectId === projectId);
     const [title, setTitle] = useState("");
     const [details, setDetails] = useState("");
     const [steps, setSteps] = useState("");
     const [dueDate, setDueDate] = useState("");
+    const [guideId, setGuideId] = useState("");
+
+    const startFrom = (from?: Guide) => {
+        setGuideId(from?.id ?? "");
+        setTitle(from?.title ?? "");
+        setDetails(from?.details ?? "");
+        setSteps(from?.steps.join("\n") ?? "");
+    };
 
     // Fill the form each time it opens, not when live updates arrive behind it.
     useEffect(() => {
         if (!open) return;
-        setTitle(task?.title ?? "");
-        setDetails(task?.details ?? "");
-        setSteps("");
+        startFrom(guide);
+        if (task) { setTitle(task.title); setDetails(task.details); }
         setDueDate("");
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open]);
@@ -60,6 +73,15 @@ export default function TaskFormModal({ task, projectId, open, onOpenChange, onS
                     <DialogDescription>{task ? "Change the name or the details." : "You can give it to someone on the next screen."}</DialogDescription>
                 </DialogHeader>
                 <form onSubmit={handleSubmit} className="space-y-4">
+                    {choices.length > 0 && (
+                        <div className="space-y-2">
+                            <Label htmlFor="task-guide">Start from a guide <span className="text-muted-foreground font-normal">(optional)</span></Label>
+                            <Select value={guideId} onValueChange={(id) => startFrom(choices.find((g) => g.id === id))}>
+                                <SelectTrigger id="task-guide"><SelectValue placeholder="Fill in the steps from a guide" /></SelectTrigger>
+                                <SelectContent>{choices.map((g) => <SelectItem key={g.id} value={g.id}>{g.title}</SelectItem>)}</SelectContent>
+                            </Select>
+                        </div>
+                    )}
                     <div className="space-y-2">
                         <Label htmlFor="task-title">What needs doing?</Label>
                         <Input id="task-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="e.g. Renew the SSL certificate" />
@@ -76,7 +98,7 @@ export default function TaskFormModal({ task, projectId, open, onOpenChange, onS
                     <div className="space-y-2">
                         <Label htmlFor="task-details">Details <span className="text-muted-foreground font-normal">(optional)</span></Label>
                         <Textarea id="task-details" value={details} onChange={(e) => setDetails(e.target.value)} rows={3} placeholder="Anything the person should know first" />
-                        <p className="text-xs text-muted-foreground">Please don't write passwords here. Everyone on the project can read this.</p>
+                        <p className="text-xs text-muted-foreground">Everyone on the project can read this. Passwords belong in Logins.</p>
                     </div>
                     {!task && (
                         <div className="space-y-2">

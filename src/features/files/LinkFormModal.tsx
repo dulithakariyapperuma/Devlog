@@ -40,6 +40,7 @@ export default function LinkFormModal({ link, projectId, open, onOpenChange, onS
             projectId,
             title: title.trim(),
             url,
+            pinned: link?.pinned ?? false,
             addedById: link?.addedById ?? currentUser?.id,
             createdAt: link?.createdAt ?? new Date(),
         });

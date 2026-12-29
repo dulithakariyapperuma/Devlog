@@ -1,4 +1,4 @@
--- 3 of 3: direct messages, and live updates for messages and entries.
+-- 3 of 5: direct messages, and live updates for messages and entries.
 
 create table public.direct_messages (
     id            uuid primary key default gen_random_uuid(),

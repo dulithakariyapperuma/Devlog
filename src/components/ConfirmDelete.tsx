@@ -8,14 +8,16 @@ interface Props {
     title: string;
     text: string;
     onConfirm: () => void;
+    /** What the button says. */
+    action?: string;
     /** The button that opens the question. Leave it out when using open and onOpenChange. */
     children?: ReactNode;
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
 }
 
-/** Asks before deleting something that can't be brought back. */
-export default function ConfirmDelete({ title, text, onConfirm, children, open, onOpenChange }: Props) {
+/** Asks before something that can't be undone. */
+export default function ConfirmDelete({ title, text, onConfirm, action = "Delete", children, open, onOpenChange }: Props) {
     return (
         <AlertDialog open={open} onOpenChange={onOpenChange}>
             {children && <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>}
@@ -26,7 +28,7 @@ export default function ConfirmDelete({ title, text, onConfirm, children, open, 
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                     <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction onClick={onConfirm}>Delete</AlertDialogAction>
+                    <AlertDialogAction onClick={onConfirm} className="bg-red-600 text-white hover:bg-red-700">{action}</AlertDialogAction>
                 </AlertDialogFooter>
             </AlertDialogContent>
         </AlertDialog>

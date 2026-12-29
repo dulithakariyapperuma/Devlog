@@ -4,12 +4,20 @@ import { NotebookPen, Plus } from "lucide-react";
 import { useWorkspace } from "@/app/WorkspaceContext";
 import EmptyState from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
-import type { Project } from "@/data/mockData";
+import type { Guide, Project } from "@/data/mockData";
+import GuideList from "@/features/guides/GuideList";
 import SearchBar from "./SearchBar";
 import Timeline from "./Timeline";
 
-/** The project's fixes and how-tos on a timeline. "?note=ID" shows just that one. */
-export default function NotesTab({ project, onAdd }: { project: Project; onAdd: () => void }) {
+interface Props {
+    project: Project;
+    onAdd: () => void;
+    onAddGuide: () => void;
+    onUseGuide: (guide: Guide) => void;
+}
+
+/** The project's guides, and its fixes and how-tos on a timeline. "?note=ID" shows just that one. */
+export default function NotesTab({ project, onAdd, onAddGuide, onUseGuide }: Props) {
     const { editNote, deleteNote } = useWorkspace();
     const [search, setSearch] = useState("");
     const [params, setParams] = useSearchParams();
@@ -26,15 +34,21 @@ export default function NotesTab({ project, onAdd }: { project: Project; onAdd: 
 
     const newButton = <Button className="gap-2" onClick={onAdd}><Plus className="h-4 w-4" /> New note</Button>;
 
+    const guideList = <GuideList project={project} onAdd={onAddGuide} onUse={onUseGuide} />;
+
     if (project.entries.length === 0) return (
-        <EmptyState icon={NotebookPen} title="No notes yet" text="When you fix something or work out how to do it, write it down here for the next person.">
-            {newButton}
-        </EmptyState>
+        <>
+            {guideList}
+            <EmptyState icon={NotebookPen} title="No notes yet" text="When you fix something or work out how to do it, write it down here for the next person.">
+                {newButton}
+            </EmptyState>
+        </>
     );
 
     const showsOne = notes.length === 1 && notes[0].id === onlyId;
     return (
         <>
+            {!showsOne && guideList}
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 {showsOne
                     ? <Button variant="outline" onClick={() => setParams({})}>Show all {project.entries.length} notes</Button>

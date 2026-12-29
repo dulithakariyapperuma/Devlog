@@ -13,7 +13,8 @@ interface Props {
     currentUserId: string;
     minimized: boolean;
     unread?: number;
-    onSend: (text: string) => void;
+    onSend: (text: string) => Promise<boolean>;
+    onShowOlder?: () => void;
     onMinimize: () => void;
     onClose: () => void;
 }
@@ -21,7 +22,7 @@ interface Props {
 export default function ChatWindow({
     title, subtitle, avatarText, avatarColor,
     messages, allMembers, currentUserId,
-    minimized, unread = 0, onSend, onMinimize, onClose,
+    minimized, unread = 0, onSend, onShowOlder, onMinimize, onClose,
 }: Props) {
     return (
         <div
@@ -38,14 +39,14 @@ export default function ChatWindow({
                 </div>
                 <div className="flex-1 min-w-0">
                     <p className="text-xs font-semibold text-white truncate">{title}</p>
-                    {subtitle && <p className="text-[10px] text-white/70 truncate">{subtitle}</p>}
+                    {subtitle && <p className="text-[10px] text-white/90 truncate">{subtitle}</p>}
                 </div>
                 {unread > 0 && (
                     <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-red-600 shrink-0">
                         {unread} new
                     </span>
                 )}
-                <button aria-label="Make smaller" onClick={(e) => { e.stopPropagation(); onMinimize(); }} className="text-white/70 hover:text-white transition-colors">
+                <button aria-label={minimized ? "Open chat" : "Make smaller"} onClick={(e) => { e.stopPropagation(); onMinimize(); }} className="text-white/70 hover:text-white transition-colors">
                     <Minus className="h-3.5 w-3.5" />
                 </button>
                 <button aria-label="Close chat" onClick={(e) => { e.stopPropagation(); onClose(); }} className="text-white/70 hover:text-white transition-colors">
@@ -55,7 +56,7 @@ export default function ChatWindow({
 
             {/* Body */}
             {!minimized && (
-                <ChatThread messages={messages} allMembers={allMembers} currentUserId={currentUserId} onSend={onSend} />
+                <ChatThread messages={messages} allMembers={allMembers} currentUserId={currentUserId} onSend={onSend} onShowOlder={onShowOlder} />
             )}
         </div>
     );

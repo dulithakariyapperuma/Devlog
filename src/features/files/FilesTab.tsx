@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { format } from "date-fns";
-import { Link2, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { Link2, MoreHorizontal, Pencil, Pin, PinOff, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useWorkspace } from "@/app/WorkspaceContext";
 import ConfirmDelete from "@/components/ConfirmDelete";
@@ -10,6 +10,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import type { Project, ProjectLink } from "@/data/mockData";
 import LinkFormModal from "./LinkFormModal";
 import LinkRow from "./LinkRow";
+import { pinnedFirst } from "./linkKind";
 
 /** Links to the project's files. The files themselves stay in Google, GitHub and so on. */
 export default function FilesTab({ project, onAdd }: { project: Project; onAdd: () => void }) {
@@ -17,7 +18,7 @@ export default function FilesTab({ project, onAdd }: { project: Project; onAdd: 
     const { links, editLink, deleteLink } = useWorkspace();
     const [editing, setEditing] = useState<ProjectLink | null>(null);
     const [deleting, setDeleting] = useState<ProjectLink | null>(null);
-    const mine = links.filter((l) => l.projectId === project.id);
+    const mine = links.filter((l) => l.projectId === project.id).sort(pinnedFirst);
 
     const newButton = <Button className="gap-2" onClick={onAdd}><Plus className="h-4 w-4" /> Add a link</Button>;
 
@@ -46,6 +47,9 @@ export default function FilesTab({ project, onAdd }: { project: Project; onAdd: 
                                     </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
+                                    <DropdownMenuItem onSelect={() => editLink({ ...link, pinned: !link.pinned })}>
+                                        {link.pinned ? <><PinOff className="h-4 w-4 mr-2" /> Take off the top</> : <><Pin className="h-4 w-4 mr-2" /> Keep at the top</>}
+                                    </DropdownMenuItem>
                                     <DropdownMenuItem onSelect={() => setEditing(link)}><Pencil className="h-4 w-4 mr-2" /> Edit</DropdownMenuItem>
                                     <DropdownMenuItem onSelect={() => setDeleting(link)} className="text-destructive"><Trash2 className="h-4 w-4 mr-2" /> Delete</DropdownMenuItem>
                                 </DropdownMenuContent>

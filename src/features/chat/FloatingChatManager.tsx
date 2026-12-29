@@ -8,13 +8,13 @@ import { avatarColor } from "@/lib/avatar";
 /** Small chat windows that stay open while someone moves around the app. */
 export default function FloatingChatManager() {
     const { projects } = useWorkspace();
-    const { currentUser, allMembers, everyone } = useAuth();
-    const { dms, groupChats, openDM, closeDM, toggleMinimizeDM, sendDM, closeGroupChat, toggleMinimizeGroup, sendGroupMessage } = useChat();
+    const { currentUser, allMembers, everyone, online } = useAuth();
+    const { dms, groupChats, openDM, closeDM, toggleMinimizeDM, sendDM, loadOlderDM, closeGroupChat, toggleMinimizeGroup, sendGroupMessage, loadOlderGroup } = useChat();
 
     if (!currentUser) return null;
 
     // Online members excluding self
-    const onlineOthers = allMembers.filter((m) => m.id !== currentUser.id && m.status === "online");
+    const onlineOthers = allMembers.filter((m) => m.id !== currentUser.id && online.includes(m.id));
 
     const openDMs = Object.values(dms);
     const openGroups = Object.values(groupChats).filter((gc) => gc.windowOpen);
@@ -45,6 +45,7 @@ export default function FloatingChatManager() {
                             minimized={dm.minimized}
                             unread={dm.unread}
                             onSend={(text) => sendDM(dm.memberId, text)}
+                            onShowOlder={dm.hasOlder ? () => loadOlderDM(dm.memberId) : undefined}
                             onMinimize={() => toggleMinimizeDM(dm.memberId)}
                             onClose={() => closeDM(dm.memberId)}
                         />
@@ -67,6 +68,7 @@ export default function FloatingChatManager() {
                             currentUserId={currentUser.id}
                             minimized={gc.minimized}
                             onSend={(text) => sendGroupMessage(gc.projectId, text)}
+                            onShowOlder={gc.hasOlder ? () => loadOlderGroup(gc.projectId) : undefined}
                             onMinimize={() => toggleMinimizeGroup(gc.projectId)}
                             onClose={() => closeGroupChat(gc.projectId)}
                         />
@@ -90,6 +92,7 @@ export default function FloatingChatManager() {
                                     key={m.id}
                                     onClick={() => openDM(m.id)}
                                     title={`Chat with ${m.name}`}
+                                    aria-label={`Chat with ${m.name}`}
                                     className={`relative h-8 w-8 rounded-full bg-gradient-to-br ${color} flex items-center justify-center text-[9px] font-bold text-white hover:scale-110 transition-transform shadow-md ${isOpen ? "ring-2 ring-primary ring-offset-1" : ""}`}
                                 >
                                     {m.avatar}

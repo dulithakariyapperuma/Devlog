@@ -1,4 +1,4 @@
--- 1 of 3: the tables DevLog already used.
+-- 1 of 5: the tables DevLog already used.
 --
 -- Every statement is "if not exists", so on a database that already has these
 -- tables this file changes nothing. It must run before the office migration.

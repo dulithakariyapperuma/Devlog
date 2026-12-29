@@ -1,4 +1,4 @@
--- 2 of 3: give every office its own private space.
+-- 2 of 5: give every office its own private space.
 --
 -- The database itself enforces the separation (row level security), so one
 -- office can never read another's data even if the app has a bug.

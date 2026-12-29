@@ -52,6 +52,7 @@ export interface Database {
                     status: "active" | "paused" | "completed";
                     start_date: string;
                     end_date: string | null;
+                    start_here: string;
                     created_at: string;
                     updated_at: string;
                 };
@@ -134,6 +135,7 @@ export interface Database {
                     project_id: string;
                     link_id: string | null;
                     entry_id: string | null;
+                    login_id: string | null;
                 };
                 Insert: {
                     id?: string;
@@ -141,6 +143,7 @@ export interface Database {
                     project_id: string;
                     link_id?: string | null;
                     entry_id?: string | null;
+                    login_id?: string | null;
                 };
                 Update: never;
                 Relationships: [
@@ -159,11 +162,12 @@ export interface Database {
                     project_id: string;
                     title: string;
                     url: string;
+                    pinned: boolean;
                     added_by_id: string | null;
                     created_at: string;
                 };
-                Insert: { id?: string; project_id: string; title: string; url: string };
-                Update: { title?: string; url?: string };
+                Insert: { id?: string; project_id: string; title: string; url: string; pinned?: boolean };
+                Update: { title?: string; url?: string; pinned?: boolean };
                 Relationships: [];
             };
             solution_entries: {
@@ -319,6 +323,105 @@ export interface Database {
                 Update: never;
                 Relationships: [];
             };
+            guides: {
+                Row: {
+                    id: string;
+                    project_id: string;
+                    title: string;
+                    details: string;
+                    steps: string[];
+                    created_by_id: string | null;
+                    created_at: string;
+                };
+                Insert: { id?: string; project_id: string; title: string; details?: string; steps: string[] };
+                Update: { title?: string; details?: string; steps?: string[] };
+                Relationships: [];
+            };
+            logins: {
+                Row: {
+                    id: string;
+                    project_id: string;
+                    name: string;
+                    url: string;
+                    kind: "test" | "staging" | "live";
+                    for_everyone: boolean;
+                    password_changed_at: string;
+                    change_by: string | null;
+                    change_reason: string;
+                    created_by_id: string | null;
+                    created_at: string;
+                };
+                Insert: never;
+                Update: never;
+                Relationships: [];
+            };
+            login_access: {
+                Row: { login_id: string; project_id: string; person_id: string; added_by_id: string | null; added_at: string };
+                Insert: never;
+                Update: never;
+                Relationships: [
+                    {
+                        foreignKeyName: "login_access_login_id_project_id_fkey";
+                        columns: ["login_id", "project_id"];
+                        isOneToOne: false;
+                        referencedRelation: "logins";
+                        referencedColumns: ["id", "project_id"];
+                    },
+                ];
+            };
+            login_history: {
+                Row: {
+                    id: string;
+                    project_id: string;
+                    login_id: string;
+                    login_name: string;
+                    person_id: string | null;
+                    action: "created" | "opened" | "changed" | "deleted" | "shared" | "unshared" | "shared-all" | "unshared-all";
+                    about_id: string | null;
+                    created_at: string;
+                };
+                Insert: never;
+                Update: never;
+                Relationships: [];
+            };
+            teams: {
+                Row: { id: string; office_id: string; name: string; created_at: string };
+                Insert: never;
+                Update: never;
+                Relationships: [];
+            };
+            team_members: {
+                Row: { team_id: string; person_id: string };
+                Insert: never;
+                Update: never;
+                Relationships: [
+                    {
+                        foreignKeyName: "team_members_team_id_fkey";
+                        columns: ["team_id"];
+                        isOneToOne: false;
+                        referencedRelation: "teams";
+                        referencedColumns: ["id"];
+                    },
+                ];
+            };
+            notifications: {
+                Row: {
+                    id: string;
+                    office_id: string;
+                    person_id: string;
+                    actor_id: string | null;
+                    kind: "task-given" | "task-done" | "bug-given" | "bug-fixed" | "project-added"
+                        | "login-shared" | "login-asked" | "made-admin" | "two-step-reset";
+                    project_id: string | null;
+                    item_id: string | null;
+                    title: string;
+                    created_at: string;
+                    read_at: string | null;
+                };
+                Insert: never;
+                Update: { read_at?: string };
+                Relationships: [];
+            };
             direct_messages: {
                 Row: {
                     id: string;
@@ -356,7 +459,34 @@ export interface Database {
                 };
                 Returns: undefined;
             };
-            remove_office_member: { Args: { member_id: string }; Returns: undefined };
+            save_start_here: { Args: { project: string; words: string }; Returns: undefined };
+            remove_office_member: { Args: { member_id: string; hand_over_to?: string | null }; Returns: undefined };
+            leave_office: { Args: Record<string, never>; Returns: undefined };
+            set_office_admin: { Args: { member_id: string; make_admin: boolean }; Returns: undefined };
+            reset_two_step: { Args: { member_id: string }; Returns: undefined };
+            save_team: { Args: { team: string; team_name: string; people: string[] }; Returns: undefined };
+            save_login: {
+                Args: {
+                    login: string;
+                    project: string;
+                    login_name: string;
+                    login_url: string;
+                    login_kind: "test" | "staging" | "live";
+                    reminder: string | null;
+                    secret: { username: string; password: string; notes: string };
+                    everyone?: boolean;
+                    people?: string[];
+                };
+                Returns: undefined;
+            };
+            set_login_people: { Args: { login: string; everyone: boolean; people: string[] }; Returns: undefined };
+            open_login: { Args: { login: string }; Returns: Json };
+            delete_login: { Args: { login: string }; Returns: undefined };
+            ask_for_login: { Args: { login: string }; Returns: undefined };
+            logins_known_by: {
+                Args: { person: string };
+                Returns: { login_id: string; project_id: string; login_name: string; project_name: string; last_opened: string }[];
+            };
         };
         Enums: { [_ in never]: never };
         CompositeTypes: { [_ in never]: never };

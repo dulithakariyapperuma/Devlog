@@ -1,7 +1,8 @@
 /**
  * taskService.ts
- * Tasks, their steps, and the links and notes they need.
+ * Tasks, their steps, and what they need.
  */
+import { changed, done, loadAll } from "@/lib/db";
 import { supabase } from "@/lib/supabase";
 import type { Database } from "@/lib/database.types";
 import type { Task, TaskNeed, TaskStep } from "@/data/mockData";
@@ -40,6 +41,7 @@ const rowToTask = (row: TaskRow): Task => ({
         id: need.id,
         linkId: need.link_id ?? undefined,
         entryId: need.entry_id ?? undefined,
+        loginId: need.login_id ?? undefined,
     })),
 });
 
@@ -56,66 +58,52 @@ export const taskPatchToRow = (patch: TaskPatch): Tables["tasks"]["Update"] =>
     Object.fromEntries(Object.entries(patch).map(([key, value]) => [COLUMNS[key as keyof TaskPatch], value ?? null]));
 
 export async function getTasks(): Promise<Task[]> {
-    const { data, error } = await supabase
+    const rows = await loadAll((from, to) => supabase
         .from("tasks")
         .select("*, task_steps(*), task_needs(*)")
-        .order("created_at", { ascending: false });
-    if (error) throw error;
-    return data.map(rowToTask);
+        .order("created_at", { ascending: false }).order("id").range(from, to));
+    return rows.map(rowToTask);
 }
 
 export async function createTask(task: Task): Promise<void> {
-    const { error } = await supabase.from("tasks").insert({
+    await done(supabase.from("tasks").insert({
         id: task.id,
         project_id: task.projectId,
         title: task.title,
         details: task.details,
         due_date: task.dueDate ?? null,
-    });
-    if (error) throw error;
+    }));
     await addSteps(task, task.steps);
 }
 
-export async function updateTask(id: string, patch: TaskPatch): Promise<void> {
-    const { error } = await supabase.from("tasks").update(taskPatchToRow(patch)).eq("id", id);
-    if (error) throw error;
-}
+export const updateTask = (id: string, patch: TaskPatch): Promise<void> =>
+    changed(supabase.from("tasks").update(taskPatchToRow(patch), { count: "exact" }).eq("id", id));
 
-export async function deleteTask(id: string): Promise<void> {
-    const { error } = await supabase.from("tasks").delete().eq("id", id);
-    if (error) throw error;
-}
+export const deleteTask = (id: string): Promise<void> =>
+    done(supabase.from("tasks").delete().eq("id", id));
 
 export async function addSteps(task: Pick<Task, "id" | "projectId">, steps: TaskStep[]): Promise<void> {
     if (steps.length === 0) return;
-    const { error } = await supabase.from("task_steps").insert(
+    await done(supabase.from("task_steps").insert(
         steps.map(({ id, position, text }) => ({ id, position, text, task_id: task.id, project_id: task.projectId }))
-    );
-    if (error) throw error;
+    ));
 }
 
-export async function updateStep(id: string, patch: StepPatch): Promise<void> {
-    const { error } = await supabase.from("task_steps").update(patch).eq("id", id);
-    if (error) throw error;
-}
+export const updateStep = (id: string, patch: StepPatch): Promise<void> =>
+    changed(supabase.from("task_steps").update(patch, { count: "exact" }).eq("id", id));
 
-export async function deleteStep(id: string): Promise<void> {
-    const { error } = await supabase.from("task_steps").delete().eq("id", id);
-    if (error) throw error;
-}
+export const deleteStep = (id: string): Promise<void> =>
+    done(supabase.from("task_steps").delete().eq("id", id));
 
-export async function addNeed(task: Task, need: TaskNeed): Promise<void> {
-    const { error } = await supabase.from("task_needs").insert({
+export const addNeed = (task: Task, need: TaskNeed): Promise<void> =>
+    done(supabase.from("task_needs").insert({
         id: need.id,
         task_id: task.id,
         project_id: task.projectId,
         link_id: need.linkId ?? null,
         entry_id: need.entryId ?? null,
-    });
-    if (error) throw error;
-}
+        login_id: need.loginId ?? null,
+    }));
 
-export async function removeNeed(id: string): Promise<void> {
-    const { error } = await supabase.from("task_needs").delete().eq("id", id);
-    if (error) throw error;
-}
+export const removeNeed = (id: string): Promise<void> =>
+    done(supabase.from("task_needs").delete().eq("id", id));

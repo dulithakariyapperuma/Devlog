@@ -25,7 +25,7 @@ const day = (date: Date) => format(date, "yyyy-MM-dd");
 
 export default function ProjectFormModal({ project, open, onOpenChange, onSubmit }: Props) {
     const { currentUser, allMembers } = useAuth();
-    const { projects } = useWorkspace();
+    const { projects, teams } = useWorkspace();
     const myId = currentUser?.id ?? "";
 
     const [name, setName] = useState("");
@@ -80,6 +80,7 @@ export default function ProjectFormModal({ project, open, onOpenChange, onSubmit
             entries: project?.entries ?? [],
             memberIds,
             leadIds,
+            startHere: project?.startHere ?? "",
         });
         onOpenChange(false);
     };
@@ -128,6 +129,19 @@ export default function ProjectFormModal({ project, open, onOpenChange, onSubmit
 
                     <fieldset className="space-y-1.5">
                         <legend className="text-sm font-medium mb-2">People</legend>
+                        {teams.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-2 pb-2">
+                                <span className="text-xs text-muted-foreground">Add a whole team:</span>
+                                {teams.map((t) => (
+                                    <button
+                                        key={t.id} type="button" onClick={() => setMemberIds((ids) => [...new Set([...ids, ...t.personIds])])}
+                                        className="rounded-full border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:border-primary hover:text-primary max-w-full truncate"
+                                    >
+                                        + {t.name}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
                         {allMembers.map((m) => {
                             const on = memberIds.includes(m.id);
                             const isLead = leadIds.includes(m.id);

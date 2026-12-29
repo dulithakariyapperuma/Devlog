@@ -42,14 +42,14 @@ describe("private office spaces", () => {
 
     it("hides every table from other offices and from signed-out visitors", async () => {
         const all = await tables();
-        expect(all.length).toBeGreaterThanOrEqual(14);
+        expect(all.length).toBeGreaterThanOrEqual(21);
         for (const { name, rls } of all) {
             expect(rls, `${name} has access rules switched on`).toBe(true);
             await expect(as(null, `select * from ${name}`), `${name} signed out`).rejects.toThrow(/permission denied/);
         }
         for (const { name } of all) {
             const mine = { offices: 1, office_members: 1, profiles: 1 }[name] ?? 0;
-            expect(await as(ZOE, `select * from ${name}`), `${name} from another office`).toHaveLength(mine);
+            expect(await as(ZOE, `select count(*)::int as n from ${name}`), `${name} from another office`).toEqual([{ n: mine }]);
         }
     });
 
@@ -113,7 +113,7 @@ describe("private office spaces", () => {
 
         for (const { name } of await tables()) {
             const left = name === "profiles" ? 1 : 0; // only their own profile
-            expect(await as(BEN, `select * from ${name}`), name).toHaveLength(left);
+            expect(await as(BEN, `select count(*)::int as n from ${name}`), name).toEqual([{ n: left }]);
         }
         await expect(addEntry(BEN, project)).rejects.toThrow(/row-level security/);
         await expect(as(BEN, "select join_office($1)", [link])).rejects.toThrow(/not valid or has expired/);
@@ -121,8 +121,8 @@ describe("private office spaces", () => {
         expect(await as(CAM, "select p.name from solution_entries e join profiles p on p.id = e.author_id"))
             .toEqual([{ name: "Ben" }]);
         expect(await as(CAM, "select member_id from project_members")).toEqual([{ member_id: CAM }]);
-        // A bug assigned to someone who left can still be moved along.
-        expect(await as(CAM, "update bug_reports set status = 'resolved' returning assignee_id")).toEqual([{ assignee_id: BEN }]);
+        // His open bug is nobody's now, and can still be moved along.
+        expect(await as(CAM, "update bug_reports set status = 'resolved' returning assignee_id")).toEqual([{ assignee_id: null }]);
 
         // Coming back to the office does not reopen the old projects by itself.
         await as(BEN, "select join_office($1)", [await invite(ANA)]);

@@ -2,6 +2,7 @@
  * bugService.ts
  * CRUD for bug reports.
  */
+import { changed, done, loadAll } from "@/lib/db";
 import { supabase } from "@/lib/supabase";
 import type { Database } from "@/lib/database.types";
 import type { BugReport } from "@/data/mockData";
@@ -58,16 +59,15 @@ export function patchToRow(patch: BugPatch): BugUpdate {
 }
 
 export async function getBugReports(): Promise<BugReport[]> {
-    const { data, error } = await supabase
+    const rows = await loadAll((from, to) => supabase
         .from("bug_reports")
         .select("*")
-        .order("created_at", { ascending: false });
-    if (error) throw error;
-    return data.map(rowToBug);
+        .order("created_at", { ascending: false }).order("id").range(from, to));
+    return rows.map(rowToBug);
 }
 
-export async function createBugReport(bug: BugReport): Promise<void> {
-    const { error } = await supabase
+export const createBugReport = (bug: BugReport): Promise<void> =>
+    done(supabase
         .from("bug_reports")
         .insert({
             id: bug.id,
@@ -84,16 +84,10 @@ export async function createBugReport(bug: BugReport): Promise<void> {
             assignee_id: bug.assigneeId ?? null,
             reported_by_id: bug.reportedById,
             screenshot_note: bug.screenshotNote ?? null,
-        });
-    if (error) throw error;
-}
+        }));
 
-export async function updateBugReport(id: string, patch: BugPatch): Promise<void> {
-    const { error } = await supabase.from("bug_reports").update(patchToRow(patch)).eq("id", id);
-    if (error) throw error;
-}
+export const updateBugReport = (id: string, patch: BugPatch): Promise<void> =>
+    changed(supabase.from("bug_reports").update(patchToRow(patch), { count: "exact" }).eq("id", id));
 
-export async function deleteBugReport(id: string): Promise<void> {
-    const { error } = await supabase.from("bug_reports").delete().eq("id", id);
-    if (error) throw error;
-}
+export const deleteBugReport = (id: string): Promise<void> =>
+    done(supabase.from("bug_reports").delete().eq("id", id));

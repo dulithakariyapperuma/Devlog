@@ -1,3 +1,4 @@
+import type { ProjectLink } from "@/data/mockData";
 import { FileSpreadsheet, FileText, Figma, Folder, Github, Globe, ListTodo, Presentation, type LucideIcon } from "lucide-react";
 
 export interface LinkKind {
@@ -12,12 +13,14 @@ export function cleanUrl(input: string): string | null {
     const text = input.trim();
     if (!text || /\s/.test(text)) return null;
     // "docs.google.com/…" without the https:// is fine. "javascript:…" is not.
-    const withScheme = /^https?:\/\//i.test(text) ? text : `https://${text}`;
+    const hasScheme = /^https?:\/\//i.test(text);
+    const withScheme = hasScheme ? text : `https://${text}`;
     try {
         const url = new URL(withScheme);
         // A name and password inside a link would be shown to the whole project.
         if (url.username || url.password) return null;
-        return url.hostname.includes(".") || url.hostname === "localhost" ? url.href : null;
+        // "http://build-server:8080" is a real address inside an office. "build" is not.
+        return hasScheme || url.hostname.includes(".") ? url.href : null;
     } catch {
         return null;
     }
@@ -47,3 +50,6 @@ export function linkKind(url: string): LinkKind {
     if (on(hostname, "figma.com")) return { label: "Figma", icon: Figma };
     return { label: hostname.replace(/^www\./, ""), icon: Globe };
 }
+
+/** For sorting: the pinned links come first, and the rest keep their order. */
+export const pinnedFirst = (a: ProjectLink, b: ProjectLink): number => Number(b.pinned) - Number(a.pinned);

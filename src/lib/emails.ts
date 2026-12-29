@@ -1,4 +1,4 @@
-// The email that tells someone about their new task. DevLog doesn't send it:
+// The emails that tell someone about a new task or an invite. DevLog doesn't send them:
 // it opens the finished email in the sender's own Gmail, which costs nothing.
 import { format, parseISO } from "date-fns";
 import type { Project, Task, TeamMember } from "@/data/mockData";
@@ -31,6 +31,23 @@ export function assignmentEmail(task: Task, project: Project, to: TeamMember, fr
             `Open it here: ${link}`,
             "",
             "Sign in to see the steps and files.",
+        ].join("\n"),
+    };
+}
+
+/** The sender adds the addresses in Gmail. */
+export function inviteEmail(office: string, from: TeamMember, link: string, until: Date): Email {
+    return {
+        to: "",
+        subject: `Join ${oneLine(office)} on DevLog`,
+        body: [
+            "Hi,",
+            "",
+            `${firstName(from)} invited you to ${oneLine(office)} on DevLog. Our projects, tasks, files and notes are there.`,
+            "",
+            `Open this link and create your account: ${link}`,
+            "",
+            `The link works until ${format(until, "EEEE d MMMM yyyy")}. Please don't pass it on.`,
         ].join("\n"),
     };
 }

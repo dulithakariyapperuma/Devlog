@@ -1,4 +1,4 @@
--- 4 of 4: the project hub.
+-- 4 of 5: the project hub.
 --
 -- 1. People see only the projects they are added to. Office admins see them all.
 -- 2. Each project gets tasks with steps, and links to files kept elsewhere.

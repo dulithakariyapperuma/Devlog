@@ -8,6 +8,7 @@ import FilterChips from "@/components/FilterChips";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Project } from "@/data/mockData";
+import { usePageTitle } from "@/hooks/use-page-title";
 import ProjectCard from "./ProjectCard";
 import ProjectFormModal from "./ProjectFormModal";
 import { PROJECT_STATUS } from "./projectStatus";
@@ -19,6 +20,7 @@ export default function ProjectsPage() {
     const { currentUser } = useAuth();
     const { projects, saveProject } = useWorkspace();
     const navigate = useNavigate();
+    usePageTitle("Projects");
     const [adding, setAdding] = useState(false);
     const [status, setStatus] = useState("all");
     const [search, setSearch] = useState("");
@@ -67,7 +69,7 @@ export default function ProjectsPage() {
                     <div className="flex flex-wrap items-center gap-3 mb-6">
                         <div className="relative w-full sm:w-72">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a project or client" className="pl-9 bg-card/60" />
+                            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a project or client" aria-label="Find a project or client" className="pl-9 bg-card/60" />
                         </div>
                         <FilterChips
                             value={status}

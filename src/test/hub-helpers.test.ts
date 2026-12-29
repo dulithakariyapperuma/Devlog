@@ -1,8 +1,11 @@
-import { initialProjects, teamMembers, type Task } from "@/data/mockData";
+import { initialProjects, teamMembers, type Guide, type Login, type Task } from "@/data/mockData";
+import { canOpenLogin, changeText, isDueSoon, makePassword } from "@/features/logins/access";
+import { changed, loadAll } from "@/lib/db";
+import { messageOf } from "@/lib/errors";
 import { cleanUrl, linkKind } from "@/features/files/linkKind";
 import { recentChanges } from "@/features/projects/activity";
 import { searchAll } from "@/features/search/search";
-import { assignmentEmail, gmailUrl, mailAppUrl } from "@/features/tasks/assignmentEmail";
+import { assignmentEmail, gmailUrl, mailAppUrl, inviteEmail } from "@/lib/emails";
 import { dueLabel, isLate } from "@/features/tasks/dueDate";
 import { linesToSteps } from "@/features/tasks/steps";
 import { taskPatchToRow } from "@/features/tasks/taskService";
@@ -83,10 +86,16 @@ describe("tasks", () => {
     });
 });
 
+const guide: Guide = { id: "g1", projectId: "proj-2", title: "Release", details: "", steps: ["Tag the version"], createdAt: new Date("2027-01-02T10:00") };
+const login: Login = {
+    id: "s1", projectId: "proj-2", name: "Staging server", url: "https://staging.example.com", kind: "staging", forEveryone: false,
+    personIds: ["1"], changeReason: "", passwordChangedAt: new Date("2027-01-01T10:00"), createdAt: new Date("2027-01-01T10:00"),
+};
+
 describe("finding things", () => {
     const project = { ...initialProjects[1], entries: [] };
-    const links = [{ id: "l1", projectId: "proj-2", title: "Client brief", url: "https://docs.google.com/document/d/1", createdAt: new Date("2027-01-03T10:00") }];
-    const workspace = { projects: [project], tasks: [task], links, bugs: [] };
+    const links = [{ id: "l1", projectId: "proj-2", title: "Client brief", url: "https://docs.google.com/document/d/1", pinned: false, createdAt: new Date("2027-01-03T10:00") }];
+    const workspace = { projects: [project], tasks: [task], links, bugs: [], guides: [guide], logins: [login] };
 
     it("needs every word, in any order, and looks inside steps", () => {
         expect(searchAll("certificate renew", workspace).map((r) => r.to)).toEqual(["/tasks/t1"]);
@@ -94,12 +103,74 @@ describe("finding things", () => {
         expect(searchAll("brief", workspace)[0]).toMatchObject({ kind: "File", isExternal: true });
         expect(searchAll("certificate brief", workspace)).toHaveLength(0);
         expect(searchAll("  ", workspace)).toHaveLength(0);
+        expect(searchAll("staging password", workspace).map((r) => r.to)).toEqual(["/projects/proj-2/logins?login=s1"]);
+        expect(searchAll("tag version", workspace).map((r) => r.kind)).toEqual(["Guide"]);
     });
 
     it("lists the newest changes first, with who did them", () => {
         expect(recentChanges(workspace, 10).map((c) => [c.what, c.whoId])).toEqual([
-            ["added the link", undefined], ["finished the step", "3"], ["added the task", "1"],
+            ["added the link", undefined], ["finished the step", "3"], ["wrote the guide", undefined], ["added the task", "1"], ["added the login", undefined],
         ]);
         expect(recentChanges(workspace, 1)).toHaveLength(1);
+    });
+});
+
+describe("logins", () => {
+    const project = { ...initialProjects[1], id: "proj-2", memberIds: ["1", "3"] };
+
+    it("open for the people on the list, or for everyone on the project", () => {
+        expect(canOpenLogin(login, "1", [project])).toBe(true);
+        expect(canOpenLogin(login, "3", [project])).toBe(false);
+        expect(canOpenLogin({ ...login, forEveryone: true }, "3", [project])).toBe(true);
+        expect(canOpenLogin({ ...login, forEveryone: true }, "2", [project])).toBe(false); // an admin who is not on it
+    });
+
+    it("remind two weeks before the password should change", () => {
+        const now = new Date("2027-01-10T12:00");
+        const due = (changeBy?: string) => isDueSoon({ ...login, changeBy }, now);
+        expect([due(), due("2027-01-25"), due("2027-01-24"), due("2027-01-09")]).toEqual([false, false, true, true]);
+        expect(changeText({ ...login, changeBy: "2027-01-11" }, now)).toBe("The password should change in 1 day.");
+        expect(changeText({ ...login, changeBy: "2027-01-10" }, now)).toBe("The password should change today.");
+        expect(changeText({ ...login, changeBy: "2027-01-08" }, now)).toBe("The password should have changed 2 days ago.");
+        expect(changeText({ ...login, changeBy: "2027-01-08", changeReason: "Cam left." }, now)).toBe("Cam left.");
+    });
+
+    it("get strong passwords", () => {
+        const made = Array.from({ length: 50 }, () => makePassword());
+        expect(new Set(made).size).toBe(50);
+        expect(made.every((p) => p.length === 20)).toBe(true);
+    });
+});
+
+describe("messages", () => {
+    it("say what to do instead of showing a technical error", () => {
+        expect(messageOf(new TypeError("Failed to fetch"))).toMatch(/no connection/);
+        expect(messageOf({ code: "invalid_credentials", message: "Invalid login credentials" })).toBe("The email or password is not right.");
+        expect(messageOf({ code: "P0001", message: "This login is gone." })).toBe("This login is gone.");
+        expect(messageOf({ code: "unexpected_failure", message: "Error sending recovery email" })).toMatch(/email service/);
+        expect(messageOf(undefined)).toMatch(/Something went wrong/);
+    });
+
+    it("write invites without a receiver, so the sender adds them", () => {
+        const email = inviteEmail("Lakeside\nOffice", teamMembers[0], "https://app.example.com/?invite=abc", new Date("2027-01-08T12:00"));
+        expect(email.subject).toBe("Join Lakeside Office on DevLog");
+        expect(email.to).toBe("");
+        expect(email.body).toContain("https://app.example.com/?invite=abc");
+        expect(email.body).toContain("Friday 8 January 2027");
+    });
+});
+
+describe("loading everything", () => {
+    it("asks for page after page until the last one", async () => {
+        const rows = Array.from({ length: 2500 }, (_, i) => i);
+        const asked: number[] = [];
+        const all = await loadAll(async (from, to) => { asked.push(from); return { data: rows.slice(from, to + 1), error: null }; });
+        expect(all).toEqual(rows);
+        expect(asked).toEqual([0, 1000, 2000]);
+    });
+
+    it("doesn't call it saved when the row was gone", async () => {
+        await expect(changed(Promise.resolve({ error: null, count: 0 }))).rejects.toThrow(/deleted/);
+        await expect(changed(Promise.resolve({ error: null, count: 1 }))).resolves.toBeUndefined();
     });
 });

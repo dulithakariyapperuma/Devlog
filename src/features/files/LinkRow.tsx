@@ -1,4 +1,5 @@
 import type { ProjectLink } from "@/data/mockData";
+import { Pin } from "lucide-react";
 import LinkIcon from "./LinkIcon";
 import { linkKind } from "./linkKind";
 
@@ -11,6 +12,7 @@ export default function LinkRow({ link }: { link: ProjectLink }) {
         >
             <LinkIcon url={link.url} />
             <span className="flex-1 min-w-0 truncate text-sm font-medium text-foreground">{link.title}</span>
+            {link.pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-primary" aria-label="Pinned" />}
             <span className="text-xs text-muted-foreground shrink-0 max-w-[40%] truncate">{linkKind(link.url).label}</span>
         </a>
     );

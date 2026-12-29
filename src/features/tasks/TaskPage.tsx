@@ -1,16 +1,19 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { format } from "date-fns";
-import { ArrowLeft, CheckCircle2, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, BookOpen, CheckCircle2, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import NotFoundPage from "@/app/NotFoundPage";
 import { useWorkspace } from "@/app/WorkspaceContext";
 import ConfirmDelete from "@/components/ConfirmDelete";
+import LinkedText from "@/components/LinkedText";
 import Panel from "@/components/Panel";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { TaskStatus } from "@/data/mockData";
 import { useAuth } from "@/features/auth/AuthContext";
+import GuideFormModal from "@/features/guides/GuideFormModal";
+import { usePageTitle } from "@/hooks/use-page-title";
 import AssignPanel from "./AssignPanel";
 import StepList from "./StepList";
 import TaskFormModal from "./TaskFormModal";
@@ -22,18 +25,21 @@ export default function TaskPage() {
     const { taskId } = useParams();
     const navigate = useNavigate();
     const { everyone } = useAuth();
-    const { projects, tasks, editTask, deleteTask } = useWorkspace();
+    const { projects, tasks, guides, editTask, deleteTask, addGuide } = useWorkspace();
     const [editing, setEditing] = useState(false);
     const [deleting, setDeleting] = useState(false);
+    const [savingGuide, setSavingGuide] = useState(false);
 
     const task = tasks.find((t) => t.id === taskId);
     const project = projects.find((p) => p.id === task?.projectId);
+    usePageTitle(task?.title ?? "Task");
     if (!task || !project) return (
         <NotFoundPage title="You can't open this task" text="You may not be on its project, or it was deleted. Ask the person who sent you the link." />
     );
 
     const doneSteps = task.steps.filter((s) => s.done).length;
     const allStepsDone = task.steps.length > 0 && doneSteps === task.steps.length;
+    const hasGuide = guides.some((g) => g.projectId === project.id && g.title === task.title);
     const creator = everyone.find((m) => m.id === task.createdById);
 
     return (
@@ -60,6 +66,7 @@ export default function TaskPage() {
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                             <DropdownMenuItem onSelect={() => setEditing(true)}><Pencil className="h-4 w-4 mr-2" /> Edit name and details</DropdownMenuItem>
+                            {task.steps.length > 0 && <DropdownMenuItem onSelect={() => setSavingGuide(true)}><BookOpen className="h-4 w-4 mr-2" /> Save the steps as a guide</DropdownMenuItem>}
                             <DropdownMenuItem onSelect={() => setDeleting(true)} className="text-destructive"><Trash2 className="h-4 w-4 mr-2" /> Delete task</DropdownMenuItem>
                         </DropdownMenuContent>
                     </DropdownMenu>
@@ -69,7 +76,7 @@ export default function TaskPage() {
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-3 items-start">
                 <div className="lg:col-span-2 grid grid-cols-1 gap-5">
                     {task.details && (
-                        <Panel title="Details"><p className="text-sm text-foreground whitespace-pre-wrap break-words">{task.details}</p></Panel>
+                        <Panel title="Details"><LinkedText text={task.details} /></Panel>
                     )}
                     <Panel title="Steps" action={task.steps.length > 0 && <span className="text-sm text-muted-foreground">{doneSteps} of {task.steps.length} done</span>}>
                         <StepList task={task} />
@@ -81,6 +88,11 @@ export default function TaskPage() {
                                 </Button>
                             </div>
                         )}
+                        {task.status === "done" && task.steps.length > 1 && !hasGuide && (
+                            <p className="mt-4 text-sm text-muted-foreground">
+                                Will someone do this again? <button onClick={() => setSavingGuide(true)} className="font-medium text-primary hover:underline underline-offset-2">Save the steps as a guide</button>
+                            </p>
+                        )}
                     </Panel>
                     <Panel title="What this task needs"><TaskNeeds task={task} project={project} /></Panel>
                 </div>
@@ -91,9 +103,15 @@ export default function TaskPage() {
                 task={task} projectId={project.id} open={editing} onOpenChange={setEditing}
                 onSubmit={({ title, details }) => editTask(task.id, { title, details })}
             />
+            {savingGuide && (
+                <GuideFormModal
+                    projectId={project.id} start={{ title: task.title, details: task.details, steps: task.steps.map((s) => s.text) }}
+                    onSubmit={addGuide} onClose={() => setSavingGuide(false)}
+                />
+            )}
             <ConfirmDelete
                 open={deleting} onOpenChange={setDeleting}
-                title="Delete this task?" text="Its steps are deleted too. The files and notes it points to stay on the project."
+                title="Delete this task?" text="Its steps are deleted too. The files, notes and logins it points to stay on the project."
                 onConfirm={() => { deleteTask(task.id); navigate(`/projects/${project.id}/tasks`); }}
             />
         </>

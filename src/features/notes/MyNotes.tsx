@@ -51,6 +51,7 @@ export default function MyNotes() {
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder="Find in my notes"
+                        aria-label="Find in my notes"
                         className="w-full pl-9 pr-3 py-2 text-sm bg-muted/40 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30 text-foreground placeholder:text-muted-foreground"
                     />
                 </div>
@@ -101,18 +102,18 @@ export default function MyNotes() {
                                             )}
                                             {entry.status === "resolved" ? "Solved" : "In progress"}
                                         </span>
-                                        <span className="text-[11px] text-primary/70 font-semibold bg-primary/5 border border-primary/10 px-2 py-0.5 rounded-md">
+                                        <span className="text-[11px] text-primary font-semibold bg-primary/5 border border-primary/10 px-2 py-0.5 rounded-md">
                                             {projectName}
                                         </span>
                                     </div>
-                                    <h3 className="font-bold text-sm text-foreground leading-snug mb-1">{entry.title}</h3>
+                                    <h2 className="font-bold text-sm text-foreground leading-snug mb-1">{entry.title}</h2>
                                     <div className="flex items-center gap-1 mb-2">
-                                        <Layers className="h-3 w-3 text-primary/40" />
+                                        <Layers className="h-3 w-3 text-primary" />
                                         <span className="text-[11px] text-muted-foreground">{entry.module}</span>
                                     </div>
                                     <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">{entry.explanation}</p>
                                 </div>
-                                <span className="text-[11px] text-muted-foreground/60 shrink-0 mt-0.5">
+                                <span className="text-[11px] text-muted-foreground shrink-0 mt-0.5">
                                     {format(entry.timestamp, "dd MMM · h:mm a")}
                                 </span>
                             </div>

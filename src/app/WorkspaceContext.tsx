@@ -1,16 +1,25 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { format } from "date-fns";
 import { toast } from "sonner";
 import {
-    initialBugReports, initialLinks, initialProjects, initialTasks,
-    type BugReport, type Project, type ProjectLink, type SolutionEntry, type Task, type TaskNeed, type TaskStep,
+    demoSecrets, initialBugReports, initialGuides, initialLinks, initialLogins, initialNotifications, initialProjects, initialTasks, initialTeams,
+    type BugReport, type Guide, type Login, type LoginSecret, type Notification, type Project, type ProjectLink,
+    type SolutionEntry, type Task, type TaskNeed, type TaskStep, type Team,
 } from "@/data/mockData";
 import { useAuth } from "@/features/auth/AuthContext";
+import { useCatchUp } from "@/hooks/use-catch-up";
+import { messageOf } from "@/lib/errors";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import * as projectApi from "@/features/projects/projectService";
 import * as taskApi from "@/features/tasks/taskService";
 import { newSteps } from "@/features/tasks/steps";
 import * as linkApi from "@/features/files/linkService";
 import * as bugApi from "@/features/bugs/bugService";
+import * as guideApi from "@/features/guides/guideService";
+import * as loginApi from "@/features/logins/loginService";
+import { canOpenLogin } from "@/features/logins/access";
+import * as teamApi from "@/features/teams/teamService";
+import * as notificationApi from "@/features/notifications/notificationService";
 import { ALL_PARTS, subscribeToWorkspace, type Part } from "./liveUpdates";
 
 interface WorkspaceData {
@@ -18,11 +27,16 @@ interface WorkspaceData {
     tasks: Task[];
     links: ProjectLink[];
     bugs: BugReport[];
+    guides: Guide[];
+    logins: Login[];
+    teams: Team[];
+    notifications: Notification[];
 }
 
-const EMPTY: WorkspaceData = { projects: [], tasks: [], links: [], bugs: [] };
+const EMPTY: WorkspaceData = { projects: [], tasks: [], links: [], bugs: [], guides: [], logins: [], teams: [], notifications: [] };
 const DEMO: WorkspaceData = {
     projects: initialProjects, tasks: initialTasks, links: initialLinks, bugs: initialBugReports,
+    guides: initialGuides, logins: initialLogins, teams: initialTeams, notifications: initialNotifications,
 };
 
 const LOAD: { [P in Part]: () => Promise<WorkspaceData[P]> } = {
@@ -30,10 +44,11 @@ const LOAD: { [P in Part]: () => Promise<WorkspaceData[P]> } = {
     tasks: taskApi.getTasks,
     links: linkApi.getLinks,
     bugs: bugApi.getBugReports,
+    guides: guideApi.getGuides,
+    logins: loginApi.getLogins,
+    teams: teamApi.getTeams,
+    notifications: notificationApi.getNotifications,
 };
-
-/** How long the page can be hidden before it loads everything again. */
-const AWAY_MS = 60_000;
 
 /** Puts an item at the front of a list, or in place of the one with its id. */
 const put = <T extends { id: string }>(list: T[], item: T): T[] =>
@@ -46,16 +61,27 @@ const editOne = <T extends { id: string }>(list: T[], id: string, edit: (item: T
 type Saved = Promise<boolean>;
 
 function useWorkspaceData() {
-    const { currentUser, everyone, refreshMembers } = useAuth();
+    const { currentUser, everyone, refreshAccount } = useAuth();
     const myId = currentUser?.id ?? "";
-    const [data, setData] = useState<WorkspaceData>(isSupabaseConfigured ? EMPTY : DEMO);
+    // The demo's notifications belong to its first person.
+    const [data, setData] = useState<WorkspaceData>(
+        isSupabaseConfigured ? EMPTY : { ...DEMO, notifications: myId === "1" ? DEMO.notifications : [] }
+    );
     const [loading, setLoading] = useState(isSupabaseConfigured);
     const [loadError, setLoadError] = useState<string | null>(null);
 
+    /** What the database has, as far as we know: "data" without the changes still on their way. */
+    const savedData = useRef(data);
     const dataRef = useRef(data);
     dataRef.current = data;
     const everyoneRef = useRef(everyone);
     everyoneRef.current = everyone;
+
+    /** Shows something that is already in the database. */
+    const update = useCallback((edit: (data: WorkspaceData) => WorkspaceData) => {
+        savedData.current = edit(savedData.current);
+        setData(edit);
+    }, []);
 
     // ── Loading ──────────────────────────────────────────────────────────────
     const saving = useRef(0); // changes still on their way to the database
@@ -79,16 +105,20 @@ function useWorkspaceData() {
         const fresh: Partial<WorkspaceData> = Object.fromEntries(
             loaded.filter(([part]) => newestLoad.current[part] === thisLoad)
         );
-        setData((prev) => ({ ...prev, ...fresh }));
+        const hadProjects = dataRef.current.projects.length > 0;
+        update((prev) => ({ ...prev, ...fresh }));
 
-        // Someone may have joined the office after this page was opened.
+        // Someone may have joined the office after this page was opened. And when
+        // every project is gone, this person may have left the office, or has to
+        // enter a code since they turned on two-step sign-in somewhere else.
         const known = new Set(everyoneRef.current.map((m) => m.id));
-        if (fresh.projects?.some((p) => p.memberIds.some((id) => !known.has(id)))) await refreshMembers();
-    }, [refreshMembers]);
+        const strangers = fresh.projects?.some((p) => p.memberIds.some((id) => !known.has(id)));
+        if (strangers || (hadProjects && fresh.projects?.length === 0)) await refreshAccount();
+    }, [refreshAccount, update]);
 
     useEffect(() => {
         if (!isSupabaseConfigured) return;
-        refresh().catch((e: Error) => setLoadError(e.message)).finally(() => setLoading(false));
+        refresh().catch((e) => setLoadError(messageOf(e))).finally(() => setLoading(false));
 
         const quietly = (parts?: Part[]) => { refresh(parts).catch(() => { /* the next change tries again */ }); };
 
@@ -96,8 +126,8 @@ function useWorkspaceData() {
         const changed = new Set<Part>();
         let timer: ReturnType<typeof setTimeout>;
         const isKnown = (id: string) => {
-            const { projects, tasks, links, bugs } = dataRef.current;
-            return [...projects, ...tasks, ...links, ...bugs].some((x) => x.id === id)
+            const { projects, tasks, links, bugs, guides, logins, teams, notifications } = dataRef.current;
+            return [...projects, ...tasks, ...links, ...bugs, ...guides, ...logins, ...teams, ...notifications].some((x) => x.id === id)
                 || projects.some((p) => p.entries.some((e) => e.id === id))
                 || tasks.some((t) => t.steps.some((s) => s.id === id) || t.needs.some((n) => n.id === id));
         };
@@ -107,19 +137,13 @@ function useWorkspaceData() {
             timer = setTimeout(() => { quietly([...changed]); changed.clear(); }, 400);
         });
 
-        // Live updates stop while a laptop sleeps, so catch up afterwards.
-        let hiddenAt = 0;
-        const onVisibility = () => {
-            if (document.hidden) hiddenAt = Date.now();
-            else if (Date.now() - hiddenAt > AWAY_MS) quietly();
-        };
-        document.addEventListener("visibilitychange", onVisibility);
-        return () => {
-            stop();
-            clearTimeout(timer);
-            document.removeEventListener("visibilitychange", onVisibility);
-        };
+        return () => { stop(); clearTimeout(timer); };
     }, [refresh]);
+
+    useCatchUp(() => {
+        refresh().catch(() => { /* the next change tries again */ });
+        refreshAccount().catch(() => { /* the next change tries again */ });
+    });
 
     // ── Saving ───────────────────────────────────────────────────────────────
     const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -139,13 +163,14 @@ function useWorkspaceData() {
             const run = queue.current.then(action);
             queue.current = run.catch(() => { /* reported below */ });
             await run;
+            savedData.current = edit(savedData.current);
         } catch (e) {
             worked = false;
-            toast.error(`Couldn't ${what}. ${(e as Error).message}`);
+            toast.error(`Couldn't ${what}. ${messageOf(e)}`);
         }
         saving.current--;
-        if (!worked) refresh().catch(() => { /* already told them */ });
-        else if (toLoad.current.size > 0) refresh([]).catch(() => { /* the next change tries again */ });
+        // Without a connection it can't be loaded again either, so show what was saved last.
+        if (!worked || toLoad.current.size > 0) refresh(worked ? [] : ALL_PARTS).catch(() => setData(savedData.current));
         return worked;
     };
 
@@ -155,11 +180,19 @@ function useWorkspaceData() {
 
     const deleteProject = (id: string): Saved =>
         change("delete the project", (d) => ({
+            ...d,
             projects: without(d.projects, id),
             tasks: d.tasks.filter((t) => t.projectId !== id),
             links: d.links.filter((l) => l.projectId !== id),
             bugs: d.bugs.filter((b) => b.projectId !== id),
+            guides: d.guides.filter((g) => g.projectId !== id),
+            logins: d.logins.filter((l) => l.projectId !== id),
+            notifications: d.notifications.filter((n) => n.projectId !== id),
         }), () => projectApi.deleteProject(id));
+
+    const saveStartHere = (id: string, words: string): Saved =>
+        change("save the text", (d) => ({ ...d, projects: editOne(d.projects, id, (p) => ({ ...p, startHere: words })) }),
+            () => projectApi.saveStartHere(id, words));
 
     // ── Notes ────────────────────────────────────────────────────────────────
     const editNotes = (projectId: string, edit: (notes: SolutionEntry[]) => SolutionEntry[]) => (d: WorkspaceData) =>
@@ -258,6 +291,120 @@ function useWorkspaceData() {
             tasks: d.tasks.map((t) => ({ ...t, needs: t.needs.filter((n) => n.linkId !== id) })),
         }), () => linkApi.deleteLink(id));
 
+    // ── Guides ───────────────────────────────────────────────────────────────
+    const addGuide = (guide: Guide): Saved =>
+        change("save the guide", (d) => ({ ...d, guides: put(d.guides, guide) }), () => guideApi.createGuide(guide));
+
+    const editGuide = (guide: Guide): Saved =>
+        change("save the guide", (d) => ({ ...d, guides: put(d.guides, guide) }), () => guideApi.updateGuide(guide));
+
+    const deleteGuide = (id: string): Saved =>
+        change("delete the guide", (d) => ({ ...d, guides: without(d.guides, id) }), () => guideApi.deleteGuide(id));
+
+    // ── Logins ───────────────────────────────────────────────────────────────
+    // These wait for the database, because it may say no. They throw when it does,
+    // so the form can show why and nothing you typed is lost.
+    const demoEvents = useRef<Record<string, loginApi.LoginEvent[]>>({});
+    const demoRemember = (loginId: string, action: loginApi.LoginEvent["action"], aboutId?: string) => {
+        const event = { id: crypto.randomUUID(), action, personId: myId, aboutId, at: new Date() };
+        demoEvents.current[loginId] = [event, ...(demoEvents.current[loginId] ?? [])];
+    };
+
+    const saveLogin = async (login: Login, secret: LoginSecret): Promise<void> => {
+        if (isSupabaseConfigured) {
+            await loginApi.saveLogin(login, secret);
+            return refresh(["logins"]).catch(() => { /* it is saved */ });
+        }
+        const before = data.logins.find((l) => l.id === login.id);
+        const isNew = demoSecrets[login.id]?.password !== secret.password;
+        demoSecrets[login.id] = secret;
+        demoRemember(login.id, before ? "changed" : "created");
+        update((d) => ({
+            ...d,
+            logins: put(d.logins, {
+                ...login,
+                personIds: before ? before.personIds : [...new Set([...login.personIds, myId])],
+                forEveryone: before ? before.forEveryone : login.forEveryone,
+                passwordChangedAt: isNew ? new Date() : login.passwordChangedAt,
+                changeReason: isNew ? "" : login.changeReason,
+            }),
+        }));
+    };
+
+    const setLoginPeople = async (login: Login, everyoneCan: boolean, personIds: string[]): Promise<void> => {
+        if (isSupabaseConfigured) {
+            await loginApi.setLoginPeople(login.id, everyoneCan, personIds);
+            return refresh(["logins"]).catch(() => { /* it is saved */ });
+        }
+        personIds.filter((id) => !login.personIds.includes(id)).forEach((id) => demoRemember(login.id, "shared", id));
+        login.personIds.filter((id) => !personIds.includes(id)).forEach((id) => demoRemember(login.id, "unshared", id));
+        update((d) => ({ ...d, logins: editOne(d.logins, login.id, (l) => ({ ...l, forEveryone: everyoneCan, personIds })) }));
+    };
+
+    const openLogin = async (login: Login): Promise<LoginSecret> => {
+        if (isSupabaseConfigured) return loginApi.openLogin(login.id);
+        demoRemember(login.id, "opened");
+        return demoSecrets[login.id];
+    };
+
+    const getLoginHistory = async (login: Login): Promise<loginApi.LoginEvent[]> =>
+        isSupabaseConfigured ? loginApi.getLoginHistory(login.id) : demoEvents.current[login.id] ?? [];
+
+    const askForLogin = async (login: Login): Promise<void> => {
+        if (isSupabaseConfigured) await loginApi.askForLogin(login.id);
+    };
+
+    const deleteLogin = (id: string): Saved =>
+        change("delete the login", (d) => ({
+            ...d,
+            logins: without(d.logins, id),
+            tasks: d.tasks.map((t) => ({ ...t, needs: t.needs.filter((n) => n.loginId !== id) })),
+        }), () => loginApi.deleteLogin(id));
+
+    /** Whether this person can open it, without asking the database. */
+    const canOpen = (login: Login) => canOpenLogin(login, myId, visible.projects);
+
+    // ── Teams ────────────────────────────────────────────────────────────────
+    const saveTeam = (team: Team): Saved =>
+        change("save the team", (d) => ({ ...d, teams: put(d.teams, team).sort((a, b) => a.name.localeCompare(b.name)) }), () => teamApi.saveTeam(team));
+
+    const deleteTeam = (id: string): Saved =>
+        change("delete the team", (d) => ({ ...d, teams: without(d.teams, id) }), () => teamApi.deleteTeam(id));
+
+    // ── Notifications ────────────────────────────────────────────────────────
+    const markRead = (ids: string[]): Saved | undefined => {
+        const unread = data.notifications.filter((n) => !n.read && ids.includes(n.id)).map((n) => n.id);
+        if (unread.length === 0) return;
+        return change("mark it as read",
+            (d) => ({ ...d, notifications: d.notifications.map((n) => (unread.includes(n.id) ? { ...n, read: true } : n)) }),
+            () => notificationApi.markRead(unread));
+    };
+
+    /** Before a decision that depends on it: make sure the screen shows the newest work. */
+    const loadAgain = useCallback(() => { refresh().catch(() => { /* what we have still shows */ }); }, [refresh]);
+
+    // ── People ───────────────────────────────────────────────────────────────
+    /** Call after someone was removed: their open work now belongs to someone else. */
+    const personLeft = async (personId: string, handOverTo?: string): Promise<void> => {
+        if (isSupabaseConfigured) return refresh();
+        const today = format(new Date(), "yyyy-MM-dd");
+        const name = everyone.find((m) => m.id === personId)?.name;
+        update((d) => ({
+            ...d,
+            projects: d.projects.map((p) => ({
+                ...p,
+                memberIds: p.memberIds.filter((id) => id !== personId),
+                leadIds: p.leadIds.filter((id) => id !== personId),
+            })),
+            tasks: d.tasks.map((t) => (t.assigneeId === personId && t.status !== "done" ? { ...t, assigneeId: handOverTo } : t)),
+            bugs: d.bugs.map((b) => (b.assigneeId === personId ? { ...b, assigneeId: handOverTo } : b)),
+            logins: d.logins.map((l) => (l.personIds.includes(personId)
+                ? { ...l, personIds: l.personIds.filter((id) => id !== personId), changeBy: today, changeReason: `${name} left the office and knows this password.` }
+                : l)),
+            teams: d.teams.map((t) => ({ ...t, personIds: t.personIds.filter((id) => id !== personId) })),
+        }));
+    };
+
     // ── Bugs ─────────────────────────────────────────────────────────────────
     const addBug = (bug: BugReport): Saved =>
         change("report the bug", (d) => ({ ...d, bugs: put(d.bugs, bug) }), () => bugApi.createBugReport(bug));
@@ -286,7 +433,11 @@ function useWorkspaceData() {
             ...p,
             entries: p.entries.map((e) => ({ ...e, author: people.get(e.author.id) ?? e.author })),
         }));
-        return { projects, tasks: inOpen(data.tasks), links: inOpen(data.links), bugs: inOpen(data.bugs) };
+        return {
+            projects, teams: data.teams, notifications: data.notifications,
+            tasks: inOpen(data.tasks), links: inOpen(data.links), bugs: inOpen(data.bugs),
+            guides: inOpen(data.guides), logins: inOpen(data.logins),
+        };
     }, [data, everyone, currentUser?.isAdmin, myId]);
 
     /** Admins and the project's leads can change a project and its people. */
@@ -294,11 +445,14 @@ function useWorkspaceData() {
 
     return {
         ...visible, loading, loadError, refresh, canManage,
-        saveProject, deleteProject,
+        saveProject, deleteProject, saveStartHere,
         addNote, editNote, deleteNote,
         addTask, editTask, deleteTask, addSteps, renameStep, tickStep, moveStep, deleteStep, addNeed, removeNeed,
         addLink, editLink, deleteLink,
         addBug, editBug, deleteBug,
+        addGuide, editGuide, deleteGuide,
+        saveLogin, setLoginPeople, openLogin, getLoginHistory, askForLogin, deleteLogin, canOpen,
+        saveTeam, deleteTeam, markRead, loadAgain, personLeft,
     };
 }
 

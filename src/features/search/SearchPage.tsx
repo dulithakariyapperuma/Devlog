@@ -1,18 +1,20 @@
 import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ListChecks, NotebookPen, Search } from "lucide-react";
+import { BookOpen, KeyRound, ListChecks, NotebookPen, Search } from "lucide-react";
 import { useWorkspace } from "@/app/WorkspaceContext";
 import LinkIcon from "@/features/files/LinkIcon";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { searchAll, type Result } from "./search";
+
+const ICONS = { Task: ListChecks, Login: KeyRound, Guide: BookOpen, Note: NotebookPen };
 
 const row = "flex items-start gap-3 rounded-xl glass-card p-4 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-shadow";
 
 function ResultRow({ result }: { result: Result }) {
+    const Icon = result.kind === "File" ? null : ICONS[result.kind];
     const content = (
         <>
-            {result.kind === "File" ? <LinkIcon url={result.to} className="mt-0.5" />
-                : result.kind === "Task" ? <ListChecks className="h-4 w-4 mt-0.5 shrink-0 text-primary" />
-                    : <NotebookPen className="h-4 w-4 mt-0.5 shrink-0 text-primary" />}
+            {Icon ? <Icon className="h-4 w-4 mt-0.5 shrink-0 text-primary" /> : <LinkIcon url={result.to} className="mt-0.5" />}
             <span className="flex-1 min-w-0">
                 <span className="block text-sm font-semibold text-foreground truncate">{result.title}</span>
                 <span className="block text-xs text-muted-foreground truncate">{result.text}</span>
@@ -28,6 +30,7 @@ function ResultRow({ result }: { result: Result }) {
 /** Finds anything in the projects this person can open. */
 export default function SearchPage() {
     const workspace = useWorkspace();
+    usePageTitle("Search");
     // The words stay in the address, so going back from a result shows the list again.
     const [params, setParams] = useSearchParams();
     const query = params.get("q") ?? "";
@@ -43,8 +46,8 @@ export default function SearchPage() {
                     aria-label="Search"
                     value={query}
                     onChange={(e) => setParams(e.target.value ? { q: e.target.value } : {}, { replace: true })}
-                    placeholder="Find tasks, files and notes in your projects"
-                    className="w-full pl-12 pr-5 py-4 text-base bg-card/70 border border-border rounded-2xl focus:outline-none focus:ring-2 focus:ring-primary/30 text-foreground placeholder:text-muted-foreground"
+                    placeholder="Find tasks, logins, files and notes"
+                    className="w-full min-w-0 pl-12 pr-5 py-4 text-base bg-card/70 border border-border rounded-2xl focus:outline-none focus:ring-2 focus:ring-primary/30 text-foreground placeholder:text-muted-foreground"
                 />
             </div>
 

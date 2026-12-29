@@ -48,7 +48,7 @@ export default function Timeline({ entries, startDate, endDate, onEdit, onDelete
           <div key={date.toISOString()} className="mb-2">
             {/* Date separator badge */}
             <div className="relative flex justify-center z-10 mb-10">
-              <div className="px-5 py-1.5 rounded-full glass-card border border-timeline-dot/30 text-xs font-semibold text-primary/80 tracking-widest uppercase shadow-sm text-center">
+              <div className="px-5 py-1.5 rounded-full glass-card border border-timeline-dot/30 text-xs font-semibold text-primary tracking-widest uppercase shadow-sm text-center">
                 {format(date, "EEEE, dd MMM yyyy")}
               </div>
             </div>
@@ -68,11 +68,11 @@ export default function Timeline({ entries, startDate, endDate, onEdit, onDelete
 
                     {/* Time label */}
                     {/* Mobile: always shown right of the dot */}
-                    <div className="absolute top-3.5 left-10 text-[11px] font-semibold tracking-wide text-muted-foreground/70 sm:hidden">
+                    <div className="absolute top-3.5 left-10 text-[11px] font-semibold tracking-wide text-muted-foreground sm:hidden">
                       {format(entry.timestamp, "h:mm a")}
                     </div>
                     {/* Desktop: alternating sides */}
-                    <div className={`absolute top-3.5 text-[11px] font-semibold tracking-wide text-muted-foreground/70 hidden sm:block ${side === "left"
+                    <div className={`absolute top-3.5 text-[11px] font-semibold tracking-wide text-muted-foreground hidden sm:block ${side === "left"
                         ? "left-1/2 ml-6"
                         : "right-1/2 mr-6 text-right"
                       }`}>

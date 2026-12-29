@@ -9,7 +9,7 @@ import ChatThread from "./ChatThread";
 /** The project's group chat. */
 export default function ChatTab({ project }: { project: Project }) {
     const { currentUser, everyone } = useAuth();
-    const { groupChats, loadGroupChat, openGroupChat, sendGroupMessage } = useChat();
+    const { groupChats, loadGroupChat, openGroupChat, sendGroupMessage, loadOlderGroup } = useChat();
 
     // Load once per project, not each time its name or notes change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -19,8 +19,8 @@ export default function ChatTab({ project }: { project: Project }) {
     return (
         <section className="glass-card rounded-2xl overflow-hidden max-w-3xl">
             <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-border/60">
-                <p className="text-sm text-muted-foreground">Everyone on this project can read this. Please don't write passwords here.</p>
-                <Button variant="ghost" size="sm" className="gap-2 shrink-0" onClick={() => openGroupChat(project)}>
+                <p className="text-sm text-muted-foreground">Everyone on this project can read this. Passwords belong in Logins, not here.</p>
+                <Button variant="ghost" size="sm" className="gap-2 shrink-0" aria-label="Keep the chat open in a window" onClick={() => openGroupChat(project)}>
                     <PictureInPicture2 className="h-4 w-4" /> <span className="hidden sm:inline">Keep open</span>
                 </Button>
             </div>
@@ -29,6 +29,7 @@ export default function ChatTab({ project }: { project: Project }) {
                 allMembers={everyone}
                 currentUserId={currentUser.id}
                 onSend={(text) => sendGroupMessage(project.id, text)}
+                onShowOlder={groupChats[project.id]?.hasOlder ? () => loadOlderGroup(project.id) : undefined}
                 className="h-[50vh]"
             />
         </section>

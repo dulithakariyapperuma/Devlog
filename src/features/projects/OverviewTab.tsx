@@ -2,14 +2,17 @@ import { Link } from "react-router-dom";
 import { format } from "date-fns";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useWorkspace } from "@/app/WorkspaceContext";
+import LinkedText from "@/components/LinkedText";
 import Panel from "@/components/Panel";
 import PersonAvatar from "@/components/PersonAvatar";
 import type { Project } from "@/data/mockData";
 import LinkRow from "@/features/files/LinkRow";
+import { pinnedFirst } from "@/features/files/linkKind";
 import TaskRow from "@/features/tasks/TaskRow";
 import { byDueDate } from "@/features/tasks/dueDate";
 import type { Adding } from "./ProjectPage";
 import RecentChanges from "./RecentChanges";
+import StartHerePanel from "./StartHerePanel";
 import { recentChanges } from "./activity";
 
 const SHOWN = 5;
@@ -27,7 +30,8 @@ export default function OverviewTab({ project, onAdd, onEdit }: Props) {
     const { allMembers } = useAuth();
     const workspace = useWorkspace();
     const here = <T extends { projectId: string }>(list: T[]) => list.filter((x) => x.projectId === project.id);
-    const tasks = here(workspace.tasks), links = here(workspace.links), bugs = here(workspace.bugs);
+    const tasks = here(workspace.tasks), links = here(workspace.links).sort(pinnedFirst), bugs = here(workspace.bugs);
+    const guides = here(workspace.guides), logins = here(workspace.logins);
 
     const open = tasks.filter((t) => t.status !== "done").sort(byDueDate);
     const people = allMembers
@@ -38,13 +42,13 @@ export default function OverviewTab({ project, onAdd, onEdit }: Props) {
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3 items-start">
             <div className="lg:col-span-2 grid grid-cols-1 gap-5">
                 <Panel title="About this project">
-                    <p className="text-sm text-foreground whitespace-pre-wrap break-words">
-                        {project.description || <span className="text-muted-foreground">No description yet.</span>}
-                    </p>
+                    {project.description ? <LinkedText text={project.description} /> : <p className="text-sm text-muted-foreground">No description yet.</p>}
                     <p className="text-xs text-muted-foreground mt-3">
                         Started {format(project.startDate, "d MMMM yyyy")}{project.endDate && `, ends ${format(project.endDate, "d MMMM yyyy")}`}
                     </p>
                 </Panel>
+
+                <StartHerePanel project={project} />
 
                 <Panel title="Open tasks" action={open.length > SHOWN && <Link to={`/projects/${project.id}/tasks`} className={linkStyle}>See all {open.length}</Link>}>
                     {open.length === 0
@@ -53,7 +57,7 @@ export default function OverviewTab({ project, onAdd, onEdit }: Props) {
                 </Panel>
 
                 <Panel title="What changed">
-                    <RecentChanges changes={recentChanges({ projects: [project], tasks, links, bugs }, 6)} />
+                    <RecentChanges changes={recentChanges({ projects: [project], tasks, links, bugs, guides, logins }, 6)} />
                 </Panel>
             </div>
 

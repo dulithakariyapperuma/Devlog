@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
-import { Building2, Check, Copy, Pencil, RefreshCw } from "lucide-react";
+import { Building2, Mail, Pencil, RefreshCw } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { useAuth } from "@/features/auth/AuthContext";
+import { usePageTitle } from "@/hooks/use-page-title";
+import { messageOf } from "@/lib/errors";
 import { isSupabaseConfigured } from "@/lib/supabase";
+import CopyButton from "@/components/CopyButton";
+import ConfirmDelete from "@/components/ConfirmDelete";
+import TeamsPanel from "@/features/teams/TeamsPanel";
+import { gmailUrl, inviteEmail } from "@/lib/emails";
 import { inviteLink } from "@/lib/invite";
 import { getInvite, renewInvite, type Invite } from "@/features/auth/officeService";
 import NotFoundPage from "@/app/NotFoundPage";
@@ -11,33 +17,23 @@ import Panel from "@/components/Panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-/** For admins: rename the office and invite people. */
+/** For admins: the office's name, invites and teams. */
 export default function SettingsPage() {
     const { currentUser, office, renameOffice } = useAuth();
     const [invite, setInvite] = useState<Invite | null>(null);
-    const [copied, setCopied] = useState(false);
     const [newName, setNewName] = useState<string | null>(null); // null = not renaming
 
+    usePageTitle("Settings");
+
     useEffect(() => {
-        if (isSupabaseConfigured && currentUser?.isAdmin) getInvite().then(setInvite).catch((e: Error) => toast.error(e.message));
+        if (isSupabaseConfigured && currentUser?.isAdmin) getInvite().then(setInvite).catch((e) => toast.error(messageOf(e)));
     }, [currentUser?.isAdmin]);
 
     const makeLink = async () => {
         try {
             setInvite(await renewInvite());
-            setCopied(false);
         } catch (e) {
-            toast.error((e as Error).message);
-        }
-    };
-
-    const copyLink = async () => {
-        try {
-            await navigator.clipboard.writeText(inviteLink(invite!.code));
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
-        } catch {
-            toast.error("Couldn't copy. Select the link and copy it yourself.");
+            toast.error(messageOf(e));
         }
     };
 
@@ -47,7 +43,7 @@ export default function SettingsPage() {
             await renameOffice(newName!.trim());
             setNewName(null);
         } catch (err) {
-            toast.error((err as Error).message);
+            toast.error(messageOf(err));
         }
     };
 
@@ -83,17 +79,17 @@ export default function SettingsPage() {
                     <>
                         <div className="flex items-center gap-2">
                             <Input readOnly value={inviteLink(invite.code)} onFocus={(e) => e.target.select()} aria-label="Invite link" />
-                            <Button size="sm" onClick={copyLink} className="shrink-0">
-                                {copied ? <Check className="h-3.5 w-3.5 mr-1.5" /> : <Copy className="h-3.5 w-3.5 mr-1.5" />}
-                                {copied ? "Copied" : "Copy link"}
-                            </Button>
+                            <CopyButton text={inviteLink(invite.code)} what="invite link" label="Copy link" />
                         </div>
-                        <p className="text-xs text-muted-foreground mt-2">
-                            Anyone with this link can join until {format(invite.expiresAt, "d MMM yyyy")}.{" "}
-                            <button onClick={makeLink} className="text-primary hover:underline underline-offset-2">
-                                <RefreshCw className="inline h-3 w-3 mr-0.5" /> Replace link
-                            </button>
-                        </p>
+                        <div className="flex flex-wrap gap-2 mt-3">
+                            <Button asChild variant="outline" size="sm" className="gap-2">
+                                <a href={gmailUrl(inviteEmail(office?.name ?? "", currentUser, inviteLink(invite.code), invite.expiresAt))} target="_blank" rel="noopener noreferrer"><Mail className="h-4 w-4" /> Write an invite in Gmail</a>
+                            </Button>
+                            <ConfirmDelete title="Replace the invite link?" text="The link you sent before stops working. People who joined already stay." action="Replace" onConfirm={makeLink}>
+                                <Button variant="ghost" size="sm" className="gap-2"><RefreshCw className="h-4 w-4" /> Replace link</Button>
+                            </ConfirmDelete>
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-3">Anyone with this link can join {office?.name} until {format(invite.expiresAt, "d MMM yyyy")}.</p>
                     </>
                 ) : (
                     <>
@@ -105,6 +101,8 @@ export default function SettingsPage() {
                     New people see no projects at first. Add them on the project's own page.
                 </p>
             </Panel>
+
+            <TeamsPanel />
         </div>
     );
 }
