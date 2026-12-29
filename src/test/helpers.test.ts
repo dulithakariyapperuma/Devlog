@@ -1,4 +1,4 @@
-import { patchToRow } from "@/services/bugService";
+import { patchToRow } from "@/features/bugs/bugService";
 import { captureInvite, codeFromInput, pendingInvite } from "@/lib/invite";
 import { avatarColor } from "@/lib/avatar";
 

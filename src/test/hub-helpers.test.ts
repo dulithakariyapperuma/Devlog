@@ -1,0 +1,105 @@
+import { initialProjects, teamMembers, type Task } from "@/data/mockData";
+import { cleanUrl, linkKind } from "@/features/files/linkKind";
+import { recentChanges } from "@/features/projects/activity";
+import { searchAll } from "@/features/search/search";
+import { assignmentEmail, gmailUrl, mailAppUrl } from "@/features/tasks/assignmentEmail";
+import { dueLabel, isLate } from "@/features/tasks/dueDate";
+import { linesToSteps } from "@/features/tasks/steps";
+import { taskPatchToRow } from "@/features/tasks/taskService";
+
+const task: Task = {
+    id: "t1", projectId: "proj-2", title: "Renew the\nSSL certificate & key", details: "Secret plan", status: "todo",
+    dueDate: "2027-01-08", createdById: "1", createdAt: new Date("2027-01-01T10:00"), needs: [],
+    steps: [{ id: "s1", position: 1, text: "Restart it", done: true, doneById: "3", doneAt: new Date("2027-01-02T10:00") }],
+};
+
+describe("the assignment email", () => {
+    const [ana, ben] = [{ ...teamMembers[0], name: "Ana Silva" }, { ...teamMembers[1], name: "Ben Okoro", email: "ben+work@example.com" }];
+    const email = assignmentEmail(task, { ...initialProjects[1], name: "Customer portal" }, ben, ana, "https://devlog.example/tasks/t1");
+
+    it("says what, when and where, and leaves out the details", () => {
+        expect(email.subject).toBe("New task for you: Renew the SSL certificate & key (Customer portal)");
+        expect(email.body).toContain("Hi Ben,\n\nAna gave you a task in DevLog.");
+        expect(email.body).toContain("Due: Friday 8 January 2027\nSteps: 1");
+        expect(email.body).toContain("https://devlog.example/tasks/t1");
+        expect(email.body).not.toContain("Secret plan");
+    });
+
+    it("reaches Gmail and other mail apps unchanged", () => {
+        const gmail = new URL(gmailUrl(email));
+        expect(gmail.origin).toBe("https://mail.google.com");
+        expect(gmail.searchParams.get("to")).toBe("ben+work@example.com");
+        expect(gmail.searchParams.get("su")).toBe(email.subject);
+        expect(gmail.searchParams.get("body")).toBe(email.body);
+
+        const [address, query] = mailAppUrl(email).replace("mailto:", "").split("?");
+        expect(decodeURIComponent(address)).toBe("ben+work@example.com");
+        expect(query).not.toContain("+"); // mail apps show a plus sign, not a space
+        expect(decodeURIComponent(query.split("&body=")[1])).toBe(email.body.replace(/\n/g, "\r\n"));
+    });
+});
+
+describe("links", () => {
+    it("tidies web addresses and refuses anything that could run code or hold a password", () => {
+        expect(cleanUrl(" docs.google.com/document/d/1 ")).toBe("https://docs.google.com/document/d/1");
+        expect(cleanUrl("http://example.com/a?b=1#c")).toBe("http://example.com/a?b=1#c");
+        for (const bad of ["", "hello", "javascript:alert(1)", "data:text/html,x", "two words.com", "https://", "https://ana:secret@example.com"]) {
+            expect(cleanUrl(bad), bad).toBeNull();
+        }
+    });
+
+    it("recognises where a link goes", () => {
+        const label = (url: string) => linkKind(url).label;
+        expect(label("https://docs.google.com/document/d/1")).toBe("Google Doc");
+        expect(label("https://docs.google.com/spreadsheets/d/1")).toBe("Google Sheet");
+        expect(label("https://docs.google.com/presentation/d/1")).toBe("Google Slides");
+        expect(label("https://drive.google.com/drive/folders/1")).toBe("Drive folder");
+        expect(label("https://github.com/a/b")).toBe("GitHub");
+        expect(label("https://www.figma.com/file/1")).toBe("Figma");
+        expect(label("https://github.com.evil.example/a")).toBe("github.com.evil.example");
+        expect(label("https:// broken")).toBe("Link");
+    });
+});
+
+describe("tasks", () => {
+    it("turns a pasted list into steps", () => {
+        expect(linesToSteps("1. Download it\n  - Upload it\n\n* [ ] Restart 2 servers\n- [x] Check\n3 people must agree\n-5 degrees"))
+            .toEqual(["Download it", "Upload it", "Restart 2 servers", "Check", "3 people must agree", "-5 degrees"]);
+    });
+
+    it("counts a task as late only after its day is over", () => {
+        const at = (time: string) => new Date(time);
+        expect(isLate(task, at("2027-01-08T23:59"))).toBe(false);
+        expect(isLate(task, at("2027-01-09T00:01"))).toBe(true);
+        expect(isLate({ ...task, status: "done" }, at("2027-01-09T00:01"))).toBe(false);
+        expect(dueLabel("2027-01-08", at("2027-01-08T23:59"))).toBe("Today");
+        expect(dueLabel("2027-01-08", at("2027-01-07T00:01"))).toBe("Tomorrow");
+        expect(dueLabel("2027-01-08", at("2026-12-29T12:00"))).toBe("8 Jan 2027");
+    });
+
+    it("sends only what changed, and clears what was emptied", () => {
+        expect(taskPatchToRow({ status: "done" })).toEqual({ status: "done" });
+        expect(taskPatchToRow({ assigneeId: undefined, dueDate: undefined })).toEqual({ assignee_id: null, due_date: null });
+    });
+});
+
+describe("finding things", () => {
+    const project = { ...initialProjects[1], entries: [] };
+    const links = [{ id: "l1", projectId: "proj-2", title: "Client brief", url: "https://docs.google.com/document/d/1", createdAt: new Date("2027-01-03T10:00") }];
+    const workspace = { projects: [project], tasks: [task], links, bugs: [] };
+
+    it("needs every word, in any order, and looks inside steps", () => {
+        expect(searchAll("certificate renew", workspace).map((r) => r.to)).toEqual(["/tasks/t1"]);
+        expect(searchAll("restart", workspace)).toHaveLength(1);
+        expect(searchAll("brief", workspace)[0]).toMatchObject({ kind: "File", isExternal: true });
+        expect(searchAll("certificate brief", workspace)).toHaveLength(0);
+        expect(searchAll("  ", workspace)).toHaveLength(0);
+    });
+
+    it("lists the newest changes first, with who did them", () => {
+        expect(recentChanges(workspace, 10).map((c) => [c.what, c.whoId])).toEqual([
+            ["added the link", undefined], ["finished the step", "3"], ["added the task", "1"],
+        ]);
+        expect(recentChanges(workspace, 1)).toHaveLength(1);
+    });
+});

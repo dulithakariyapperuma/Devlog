@@ -1,3 +1,5 @@
+import { format } from "date-fns";
+
 export interface TeamMember {
   id: string;
   name: string;
@@ -34,16 +36,62 @@ export interface ChatMessage {
   timestamp: Date;
 }
 
+export type ProjectStatus = "active" | "paused" | "completed";
+
 export interface Project {
   id: string;
   name: string;
+  client: string; // "" when there is none
   description: string;
-  status: "active" | "completed";
+  status: ProjectStatus;
   startDate: Date;
   endDate?: Date;
   entries: SolutionEntry[];
+  /** Everyone on the project, leads included. */
   memberIds: string[];
-  groupMessages: ChatMessage[];
+  /** The people who run it. */
+  leadIds: string[];
+}
+
+export type TaskStatus = "todo" | "in-progress" | "done";
+
+export interface TaskStep {
+  id: string;
+  position: number;
+  text: string;
+  done: boolean;
+  doneById?: string;
+  doneAt?: Date;
+}
+
+/** Something a task needs: a link or a note from the same project. */
+export interface TaskNeed {
+  id: string;
+  linkId?: string;
+  entryId?: string;
+}
+
+export interface Task {
+  id: string;
+  projectId: string;
+  title: string;
+  details: string;
+  status: TaskStatus;
+  assigneeId?: string;
+  dueDate?: string; // a calendar day, "2027-01-08", so time zones can't move it
+  createdById?: string;
+  createdAt: Date;
+  steps: TaskStep[]; // in order
+  needs: TaskNeed[];
+}
+
+export interface ProjectLink {
+  id: string;
+  projectId: string;
+  title: string;
+  url: string;
+  addedById?: string;
+  createdAt: Date;
 }
 
 export type BugSeverity = "critical" | "high" | "medium" | "low";
@@ -70,7 +118,7 @@ export interface BugReport {
 }
 
 export const teamMembers: TeamMember[] = [
-  { id: "1", name: "Dulitha Kariyapperuma", avatar: "DK", status: "online", role: "Intern", email: "dulitha@devlog.io", password: "pass123" },
+  { id: "1", name: "Dulitha Kariyapperuma", avatar: "DK", status: "online", role: "Intern", email: "dulitha@devlog.io", password: "pass123", isAdmin: true },
   { id: "2", name: "Iman Salam", avatar: "CS", status: "online", role: "Associate Engineer", email: "iman@devlog.io", password: "pass123" },
   { id: "3", name: "Ravindu", avatar: "NP", status: "away", role: "Associate Engineer", email: "ravindu@devlog.io", password: "pass123" },
   { id: "4", name: "Saviru", avatar: "SL", status: "online", role: "Associate Engineer", email: "saviru@devlog.io", password: "pass123" },
@@ -201,33 +249,73 @@ const gatewayEntries: SolutionEntry[] = [
 
 export const initialProjects: Project[] = [
   {
-    id: "proj-1", name: "Dashboard Rebuild",
+    id: "proj-1", name: "Dashboard Rebuild", client: "Northwind Traders",
     description: "Full rebuild of the internal analytics dashboard — new design system, real-time data hooks, and performance improvements.",
     status: "completed", startDate: new Date("2026-02-12"), endDate: new Date("2026-02-22"),
     entries: dashboardEntries,
-    memberIds: ["1", "2", "3", "4", "5"],
-    groupMessages: [],
+    memberIds: ["1", "2", "3", "4", "5"], leadIds: ["2"],
   },
   {
-    id: "proj-2", name: "Mobile App — React Native",
+    id: "proj-2", name: "Mobile App — React Native", client: "Harbour Foods",
     description: "Cross-platform mobile client for iOS and Android. Covers auth, push notifications, and offline sync.",
     status: "active", startDate: new Date("2026-02-10"),
     entries: mobileEntries,
-    memberIds: ["1", "3", "4"],
-    groupMessages: [],
+    memberIds: ["1", "3", "4"], leadIds: ["1"],
   },
   {
-    id: "proj-3", name: "API Gateway v2",
+    id: "proj-3", name: "API Gateway v2", client: "",
     description: "Rewriting the API gateway layer with built-in rate limiting, GraphQL subscriptions, and OpenAPI 3.1 validation.",
     status: "active", startDate: new Date("2026-02-05"),
     entries: gatewayEntries,
-    memberIds: ["1", "2", "5"],
-    groupMessages: [],
+    memberIds: ["1", "2", "5"], leadIds: ["5"],
   },
 ];
 
-// Kept for backwards compatibility
-export const solutionEntries = dashboardEntries;
+// ─── Tasks and links ──────────────────────────────────────────────────────────
+// Dates count from today, so the demo never looks out of date.
+const daysFromNow = (days: number) => new Date(Date.now() + days * 86_400_000);
+const dueIn = (days: number) => format(daysFromNow(days), "yyyy-MM-dd");
+
+const demoSteps = (taskId: string, texts: string[], doneCount: number, doneById: string): TaskStep[] =>
+  texts.map((text, i) => ({
+    id: `${taskId}-step-${i + 1}`, position: i + 1, text, done: i < doneCount,
+    ...(i < doneCount && { doneById, doneAt: daysFromNow(-1) }),
+  }));
+
+export const initialLinks: ProjectLink[] = [
+  { id: "link-1", projectId: "proj-2", title: "Client brief", url: "https://docs.google.com/document/d/example", addedById: "1", createdAt: daysFromNow(-9) },
+  { id: "link-2", projectId: "proj-2", title: "Budget", url: "https://docs.google.com/spreadsheets/d/example", addedById: "1", createdAt: daysFromNow(-8) },
+  { id: "link-3", projectId: "proj-2", title: "App screens", url: "https://www.figma.com/file/example", addedById: "3", createdAt: daysFromNow(-6) },
+  { id: "link-4", projectId: "proj-3", title: "Gateway code", url: "https://github.com/example/gateway", addedById: "5", createdAt: daysFromNow(-5) },
+];
+
+export const initialTasks: Task[] = [
+  {
+    id: "task-1", projectId: "proj-2", title: "Renew the push notification certificate",
+    details: "The current certificate stops working soon. Without it, iPhone users get no notifications.",
+    status: "in-progress", assigneeId: "1", dueDate: dueIn(3), createdById: "3", createdAt: daysFromNow(-2),
+    steps: demoSteps("task-1", [
+      "Create the new certificate", "Upload it to the notification service",
+      "Send a test notification", "Write down the new end date",
+    ], 1, "1"),
+    needs: [{ id: "need-1", linkId: "link-1" }, { id: "need-2", entryId: "p2-3" }],
+  },
+  {
+    id: "task-2", projectId: "proj-2", title: "Send the first test version to the client",
+    details: "", status: "todo", assigneeId: "4", dueDate: dueIn(7), createdById: "1", createdAt: daysFromNow(-1),
+    steps: demoSteps("task-2", ["Build the app", "Upload it to TestFlight", "Email the client"], 0, "4"),
+    needs: [],
+  },
+  {
+    id: "task-3", projectId: "proj-3", title: "Write the gateway setup guide",
+    details: "New developers ask how to run the gateway on their computer.",
+    status: "todo", createdById: "5", createdAt: daysFromNow(-4), steps: [], needs: [{ id: "need-3", linkId: "link-4" }],
+  },
+  {
+    id: "task-4", projectId: "proj-3", title: "Add rate limit headers to normal responses",
+    details: "", status: "done", assigneeId: "5", createdById: "2", createdAt: daysFromNow(-6), steps: [], needs: [],
+  },
+];
 
 // ─── Mock Bug Reports ─────────────────────────────────────────────────────────
 export const initialBugReports: BugReport[] = [

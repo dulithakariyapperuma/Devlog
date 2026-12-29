@@ -47,47 +47,22 @@ export interface Database {
                 Row: {
                     id: string;
                     name: string;
+                    client: string;
                     description: string;
-                    status: "active" | "completed";
+                    status: "active" | "paused" | "completed";
                     start_date: string;
                     end_date: string | null;
                     created_at: string;
                     updated_at: string;
                 };
-                Insert: {
-                    id?: string;
-                    name: string;
-                    description?: string;
-                    status?: "active" | "completed";
-                    start_date?: string;
-                    end_date?: string | null;
-                    created_at?: string;
-                    updated_at?: string;
-                };
-                Update: {
-                    id?: string;
-                    name?: string;
-                    description?: string;
-                    status?: "active" | "completed";
-                    start_date?: string;
-                    end_date?: string | null;
-                    updated_at?: string;
-                };
+                Insert: never;
+                Update: never;
                 Relationships: [];
             };
             project_members: {
-                Row: {
-                    project_id: string;
-                    member_id: string;
-                };
-                Insert: {
-                    project_id: string;
-                    member_id: string;
-                };
-                Update: {
-                    project_id?: string;
-                    member_id?: string;
-                };
+                Row: { project_id: string; member_id: string; is_lead: boolean };
+                Insert: never;
+                Update: never;
                 Relationships: [
                     {
                         foreignKeyName: "project_members_project_id_fkey";
@@ -97,6 +72,99 @@ export interface Database {
                         referencedColumns: ["id"];
                     },
                 ];
+            };
+            tasks: {
+                Row: {
+                    id: string;
+                    project_id: string;
+                    title: string;
+                    details: string;
+                    status: "todo" | "in-progress" | "done";
+                    assignee_id: string | null;
+                    due_date: string | null;
+                    created_by_id: string | null;
+                    created_at: string;
+                    updated_at: string;
+                };
+                Insert: {
+                    id?: string;
+                    project_id: string;
+                    title: string;
+                    details?: string;
+                    status?: "todo" | "in-progress" | "done";
+                    assignee_id?: string | null;
+                    due_date?: string | null;
+                };
+                Update: {
+                    title?: string;
+                    details?: string;
+                    status?: "todo" | "in-progress" | "done";
+                    assignee_id?: string | null;
+                    due_date?: string | null;
+                };
+                Relationships: [];
+            };
+            task_steps: {
+                Row: {
+                    id: string;
+                    task_id: string;
+                    project_id: string;
+                    position: number;
+                    text: string;
+                    done: boolean;
+                    done_by_id: string | null;
+                    done_at: string | null;
+                };
+                Insert: { id?: string; task_id: string; project_id: string; position: number; text: string };
+                Update: { position?: number; text?: string; done?: boolean };
+                Relationships: [
+                    {
+                        foreignKeyName: "task_steps_task_id_project_id_fkey";
+                        columns: ["task_id", "project_id"];
+                        isOneToOne: false;
+                        referencedRelation: "tasks";
+                        referencedColumns: ["id", "project_id"];
+                    },
+                ];
+            };
+            task_needs: {
+                Row: {
+                    id: string;
+                    task_id: string;
+                    project_id: string;
+                    link_id: string | null;
+                    entry_id: string | null;
+                };
+                Insert: {
+                    id?: string;
+                    task_id: string;
+                    project_id: string;
+                    link_id?: string | null;
+                    entry_id?: string | null;
+                };
+                Update: never;
+                Relationships: [
+                    {
+                        foreignKeyName: "task_needs_task_id_project_id_fkey";
+                        columns: ["task_id", "project_id"];
+                        isOneToOne: false;
+                        referencedRelation: "tasks";
+                        referencedColumns: ["id", "project_id"];
+                    },
+                ];
+            };
+            links: {
+                Row: {
+                    id: string;
+                    project_id: string;
+                    title: string;
+                    url: string;
+                    added_by_id: string | null;
+                    created_at: string;
+                };
+                Insert: { id?: string; project_id: string; title: string; url: string };
+                Update: { title?: string; url?: string };
+                Relationships: [];
             };
             solution_entries: {
                 Row: {
@@ -273,6 +341,20 @@ export interface Database {
             renew_office_invite: {
                 Args: Record<string, never>;
                 Returns: { office_id: string; code: string; expires_at: string };
+            };
+            save_project: {
+                Args: {
+                    project: string;
+                    project_name: string;
+                    project_client: string;
+                    project_description: string;
+                    project_status: "active" | "paused" | "completed";
+                    starts: string;
+                    ends: string | null;
+                    leads: string[];
+                    people: string[];
+                };
+                Returns: undefined;
             };
             remove_office_member: { Args: { member_id: string }; Returns: undefined };
         };

@@ -1,16 +1,20 @@
-# DevLog Live Feed
+# DevLog
 
-DevLog Live Feed is a real-time collaborative platform designed for development teams to log solutions, track projects, manage bugs, and communicate seamlessly. Built with React, Vite, and Supabase, it provides a centralized hub for engineering knowledge sharing and workflow transparency.
+DevLog is a home for a team's projects. Each project keeps its tasks, files, notes, bugs and chat in one place, and only the people on that project can open it. Built with React, Vite and Supabase.
 
 ## Key Features
 
-- **Private Office Spaces:** Each office has its own space. People join with an invite link, and the database stops one office from reading another's data.
-- **Real-Time Developer Feed:** Log your solutions, share code snippets, and post updates instantly. Everyone on the team sees new entries on a live timeline.
-- **Project Management:** Create, track, and manage development projects, including assigning members, setting statuses (Active/Completed), and handling timelines.
-- **QA & Bug Tracking:** Integrated bug reporting and tracking (Open/In Review/Resolved/Closed) directly within your workspaces.
-- **Team Collaboration & Presence:** See who is online with real-time presence, view team assignments, and communicate through built-in project group chats and direct messaging.
-- **Knowledge Base Search:** A powerful global search designed to find past solutions, code modules, and error explanations instantly.
-- **Beautiful UI:** A sleek, fully featured UI built with Tailwind CSS, Shadcn UI, and seamless animations.
+- **My work:** The first screen. Your open tasks, the bugs given to you, and what changed in your projects.
+- **Projects with their own people:** Only the people on a project can open it, and office admins can open all of them. The database enforces this, not just the screens. A project lead can change the project and choose who is on it.
+- **Tasks with steps:** Write or paste a list of steps and tick them off. DevLog notes who finished each step and when.
+- **Assign by email, for free:** Give a task to someone and DevLog opens Gmail with the email already written. You press Send. Other mail apps work too.
+- **Files and links:** Keep links to Google Docs, Sheets, Drive folders, GitHub and Figma on the project, and attach them to tasks. The files stay where they are, so people also need access to them there.
+- **Notes:** Fixes and how-tos on a timeline, with code and error messages.
+- **Bugs and chat:** Bug reports and a group chat for each project, and direct messages between colleagues.
+- **Search:** Finds tasks, files and notes in the projects you can open.
+- **Private offices:** Each office has its own space. People join with an invite link.
+
+Please don't keep passwords in tasks, notes or chat. Everyone on the project can read those.
 
 ## Tech Stack
 
@@ -44,9 +48,12 @@ DevLog Live Feed is a real-time collaborative platform designed for development 
    To try the app on demo data, skip to step 5 and sign in with `dulitha@devlog.io` / `pass123`.
 
 3. **Set up the database:**
-   In your Supabase project, open the SQL Editor and run the three files in `supabase/migrations` one at a time, in order. Run each file once.
+   In your Supabase project, open the SQL Editor and run the four files in `supabase/migrations` one at a time, in order. Run each file once.
 
-   *Already have a DevLog database?* Make a backup first, then run the same three files. Your people and projects move into one office called "My Office", which an admin can rename on the Team page. Check that page afterwards and remove anyone who should not be there. The files also replace any access rules you had on DevLog's tables.
+   *Already have a DevLog database?* Make a backup first, then run only the files you have not run yet.
+   - The first three move your people and projects into one office called "My Office", which an admin can rename in Settings. Check the People page afterwards and remove anyone who should not be there.
+   - The fourth, `20261229100000_project_hub.sql`, makes projects private to their people. Everyone who already wrote, reported or chatted in a project is added to it. Admins see every project and can add the others.
+   - The files also replace any access rules you had on DevLog's tables.
 
 4. **Configure Environment Variables:**
    Copy `.env.example` to `.env` and add the URL and anon key from your Supabase project settings.
@@ -57,7 +64,7 @@ DevLog Live Feed is a real-time collaborative platform designed for development 
    ```
 
 6. **Open the app:**
-   Navigate to `http://localhost:8080` in your browser. Create an account, name your office, then invite colleagues from the Team page.
+   Navigate to `http://localhost:8080` in your browser. Create an account, name your office, then invite colleagues from Settings.
 
 ### Tests
 
@@ -65,17 +72,21 @@ DevLog Live Feed is a real-time collaborative platform designed for development 
 npm test
 ```
 
-The office tests run the real database files in an in-process Postgres, so they need no Supabase project.
+The database tests run the real database files in an in-process Postgres, so they need no Supabase project.
+
+### Putting it online
+
+Every screen has its own address, such as `/tasks/<id>`, and emails link straight to it. Set your host to answer every address with `index.html` (often called a "single-page app" or "rewrite" setting). Without it, those links show "not found".
 
 ## Project Structure
 
-- `/src/components` - UI components and domain specific sections (e.g., Timeline, EntryFormModal, QAView).
-- `/src/pages` - Application route components (`Index.tsx`, `LoginPage.tsx`, `OfficeSetupPage.tsx`, etc.).
-- `/src/services` - Logic for interacting with the backend and Supabase (`officeService`, `projectService`, `bugService`, `chatService`).
-- `/src/context` - React contexts containing global application state for Auth and Chat.
-- `/src/data` - Local mock data implementation.
-- `/src/lib` - Core utilities and Supabase client configuration.
-- `/supabase/migrations` - Database tables and the access rules that keep offices apart.
+- `/src/app` - The app's frame: addresses, menu, and the shared data (`WorkspaceContext`) with live updates.
+- `/src/features` - One folder for each part of the app: `projects`, `tasks`, `files`, `notes`, `bugs`, `chat`, `my-work`, `search`, `people`, `settings` and `auth`. The screens and their database calls sit together.
+- `/src/components` - Small pieces used in several places. `/ui` holds the Shadcn components.
+- `/src/data` - The data types and the demo data.
+- `/src/lib` - The Supabase client, database types and small helpers.
+- `/src/test` - Tests.
+- `/supabase/migrations` - Database tables and the rules that decide who can open what.
 
 ## Contributing
 
