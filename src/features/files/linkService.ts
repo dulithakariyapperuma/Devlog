@@ -18,15 +18,16 @@ export async function getLinks(): Promise<ProjectLink[]> {
         url: row.url,
         pinned: row.pinned,
         addedById: row.added_by_id ?? undefined,
+        issueId: row.issue_id ?? undefined,
         createdAt: new Date(row.created_at),
     }));
 }
 
-export const createLink = ({ id, projectId, title, url, pinned }: ProjectLink): Promise<void> =>
-    done(supabase.from("links").insert({ id, project_id: projectId, title, url, pinned }));
+export const createLink = ({ id, projectId, title, url, pinned, issueId }: ProjectLink): Promise<void> =>
+    done(supabase.from("links").insert({ id, project_id: projectId, title, url, pinned, issue_id: issueId ?? null }));
 
-export const updateLink = ({ id, title, url, pinned }: ProjectLink): Promise<void> =>
-    changed(supabase.from("links").update({ title, url, pinned }, { count: "exact" }).eq("id", id));
+export const updateLink = ({ id, title, url, pinned, issueId }: ProjectLink): Promise<void> =>
+    changed(supabase.from("links").update({ title, url, pinned, issue_id: issueId ?? null }, { count: "exact" }).eq("id", id));
 
 export const deleteLink = (id: string): Promise<void> =>
     done(supabase.from("links").delete().eq("id", id));

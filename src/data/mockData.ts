@@ -52,6 +52,8 @@ export interface Project {
   leadIds: string[];
   /** What someone new has to do first. "" when nobody wrote it yet. */
   startHere: string;
+  /** Where the team already talks: a Google Chat, WhatsApp or Slack link. "" when none. */
+  chatLink: string;
 }
 
 export type TaskStatus = "todo" | "in-progress" | "done";
@@ -65,12 +67,11 @@ export interface TaskStep {
   doneAt?: Date;
 }
 
-/** Something a task needs from the same project: a link, a note or a login. */
+/** Something a task needs from the same project: a link or a note. */
 export interface TaskNeed {
   id: string;
   linkId?: string;
   entryId?: string;
-  loginId?: string;
 }
 
 export interface Task {
@@ -95,6 +96,8 @@ export interface ProjectLink {
   /** Shown first, on the project's overview. */
   pinned: boolean;
   addedById?: string;
+  /** The issue this belongs to, when it was added from one. */
+  issueId?: string;
   createdAt: Date;
 }
 
@@ -109,34 +112,6 @@ export interface Guide {
   createdAt: Date;
 }
 
-export type LoginKind = "test" | "staging" | "live";
-
-/** A saved login, without its secret. Everyone on the project may see this part. */
-export interface Login {
-  id: string;
-  projectId: string;
-  name: string;
-  url: string; // "" when there is none
-  kind: LoginKind;
-  /** Everyone on the project can open it, besides the people in personIds. */
-  forEveryone: boolean;
-  personIds: string[];
-  /** The day the password should be changed, "2027-01-08". */
-  changeBy?: string;
-  /** Why it has to change, for example because someone left. */
-  changeReason: string;
-  passwordChangedAt: Date;
-  createdById?: string;
-  createdAt: Date;
-}
-
-/** The encrypted part. It is only ever loaded for someone who opens the login. */
-export interface LoginSecret {
-  username: string;
-  password: string;
-  notes: string;
-}
-
 export interface Team {
   id: string;
   name: string;
@@ -145,14 +120,14 @@ export interface Team {
 
 export type NotificationKind =
   | "task-given" | "task-done" | "bug-given" | "bug-fixed" | "project-added"
-  | "login-shared" | "login-asked" | "made-admin" | "two-step-reset";
+  | "made-admin" | "two-step-reset";
 
 export interface Notification {
   id: string;
   kind: NotificationKind;
   actorId?: string;
   projectId?: string;
-  /** The task, bug or login. */
+  /** The task or issue. */
   itemId?: string;
   title: string;
   at: Date;
@@ -321,7 +296,7 @@ export const initialProjects: Project[] = [
     description: "Full rebuild of the internal analytics dashboard — new design system, real-time data hooks, and performance improvements.",
     status: "completed", startDate: new Date("2026-02-12"), endDate: new Date("2026-02-22"),
     entries: dashboardEntries,
-    memberIds: ["1", "2", "3", "4", "5"], leadIds: ["2"], startHere: "",
+    memberIds: ["1", "2", "3", "4", "5"], leadIds: ["2"], startHere: "", chatLink: "",
   },
   {
     id: "proj-2", name: "Mobile App — React Native", client: "Harbour Foods",
@@ -329,14 +304,15 @@ export const initialProjects: Project[] = [
     status: "active", startDate: new Date("2026-02-10"),
     entries: mobileEntries,
     memberIds: ["1", "3", "4"], leadIds: ["1"],
-    startHere: "1. Read the client brief.\n2. Get the code from https://github.com/example/mobile-app and run npm install.\n3. Ask to be added to the staging server login.\n\nThe iPhone build only works on a Mac.",
+    startHere: "1. Read the client brief.\n2. Get the code from https://github.com/example/mobile-app and run npm install.\n3. Ask the team for access to the staging server.\n\nThe iPhone build only works on a Mac.",
+    chatLink: "https://chat.google.com/room/example",
   },
   {
     id: "proj-3", name: "API Gateway v2", client: "",
     description: "Rewriting the API gateway layer with built-in rate limiting, GraphQL subscriptions, and OpenAPI 3.1 validation.",
     status: "active", startDate: new Date("2026-02-05"),
     entries: gatewayEntries,
-    memberIds: ["1", "2", "5"], leadIds: ["5"], startHere: "",
+    memberIds: ["1", "2", "5"], leadIds: ["5"], startHere: "", chatLink: "",
   },
 ];
 
@@ -367,7 +343,7 @@ export const initialTasks: Task[] = [
       "Create the new certificate", "Upload it to the notification service",
       "Send a test notification", "Write down the new end date",
     ], 1, "1"),
-    needs: [{ id: "need-1", linkId: "link-1" }, { id: "need-2", entryId: "p2-3" }, { id: "need-4", loginId: "login-1" }],
+    needs: [{ id: "need-1", linkId: "link-1" }, { id: "need-2", entryId: "p2-3" }],
   },
   {
     id: "task-2", projectId: "proj-2", title: "Send the first test version to the client",
@@ -394,29 +370,6 @@ export const initialGuides: Guide[] = [
   },
 ];
 
-// Made-up logins. The real app never sends a password to the browser until
-// someone opens that login.
-export const initialLogins: Login[] = [
-  {
-    id: "login-1", projectId: "proj-2", name: "Staging server", url: "https://staging.example.com", kind: "staging",
-    forEveryone: true, personIds: ["1"], changeReason: "", passwordChangedAt: daysFromNow(-20), createdById: "1", createdAt: daysFromNow(-20),
-  },
-  {
-    id: "login-2", projectId: "proj-2", name: "App store account", url: "https://store.example.com", kind: "live",
-    forEveryone: false, personIds: ["1"], changeBy: dueIn(5), changeReason: "", passwordChangedAt: daysFromNow(-85), createdById: "1", createdAt: daysFromNow(-85),
-  },
-  {
-    id: "login-3", projectId: "proj-2", name: "Notification service", url: "", kind: "live",
-    forEveryone: false, personIds: ["3"], changeReason: "", passwordChangedAt: daysFromNow(-10), createdById: "3", createdAt: daysFromNow(-10),
-  },
-];
-
-export const demoSecrets: Record<string, LoginSecret> = {
-  "login-1": { username: "team@example.com", password: "demo-Lantern-42", notes: "Ask before you restart it." },
-  "login-2": { username: "apps@example.com", password: "demo-Harbour-77", notes: "" },
-  "login-3": { username: "push@example.com", password: "demo-Signal-19", notes: "" },
-};
-
 export const initialTeams: Team[] = [
   { id: "team-1", name: "Frontend", personIds: ["1", "3"] },
   { id: "team-2", name: "Backend", personIds: ["2", "5"] },
@@ -425,7 +378,6 @@ export const initialTeams: Team[] = [
 
 export const initialNotifications: Notification[] = [
   { id: "note-1", kind: "task-given", actorId: "3", projectId: "proj-2", itemId: "task-1", title: "Renew the push notification certificate", at: daysFromNow(-1), read: false },
-  { id: "note-2", kind: "login-asked", actorId: "4", projectId: "proj-2", itemId: "login-2", title: "App store account", at: daysFromNow(-2), read: false },
   { id: "note-3", kind: "bug-given", actorId: "3", projectId: "proj-1", itemId: "bug-7", title: "Calendar date picker returns wrong month on timezone boundary", at: daysFromNow(-8), read: true },
 ];
 

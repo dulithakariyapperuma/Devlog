@@ -33,8 +33,8 @@ export default function LeaveOfficePanel() {
                 <FormModal
                     title={`Leave ${office.name}?`}
                     text={isLast
-                        ? "All projects, tasks, notes, files, logins and chats of this office are deleted. This can't be undone."
-                        : "You can't open its projects any more. What you wrote stays, and your open tasks and bugs are free for someone else. To come back you need a new invite."}
+                        ? "All projects, tasks, notes, files, issues and chats of this office are deleted. This can't be undone."
+                        : "You can't open its projects any more. What you wrote stays, and your open tasks and issues are free for someone else. To come back you need a new invite."}
                     action={isLast ? "Delete the office" : "Leave"}
                     danger disabled={isLast && typed.trim() !== office.name}
                     onSubmit={leaveOffice} onClose={() => setLeaving(false)}

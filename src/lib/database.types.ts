@@ -53,6 +53,7 @@ export interface Database {
                     start_date: string;
                     end_date: string | null;
                     start_here: string;
+                    chat_link: string;
                     created_at: string;
                     updated_at: string;
                 };
@@ -164,10 +165,11 @@ export interface Database {
                     url: string;
                     pinned: boolean;
                     added_by_id: string | null;
+                    issue_id: string | null;
                     created_at: string;
                 };
-                Insert: { id?: string; project_id: string; title: string; url: string; pinned?: boolean };
-                Update: { title?: string; url?: string; pinned?: boolean };
+                Insert: { id?: string; project_id: string; title: string; url: string; pinned?: boolean; issue_id?: string | null };
+                Update: { title?: string; url?: string; pinned?: boolean; issue_id?: string | null };
                 Relationships: [];
             };
             solution_entries: {
@@ -261,6 +263,39 @@ export interface Database {
                     assignee_id?: string | null;
                     screenshot_note?: string | null;
                     updated_at?: string;
+                };
+                Relationships: [];
+            };
+            locked_notes: {
+                Row: {
+                    id: string;
+                    office_id: string;
+                    project_id: string;
+                    author_id: string;
+                    title: string;
+                    salt: string;
+                    iv: string;
+                    body: string;
+                    created_at: string;
+                    updated_at: string;
+                };
+                Insert: {
+                    id?: string;
+                    office_id?: string;
+                    project_id: string;
+                    author_id?: string;
+                    title: string;
+                    salt: string;
+                    iv: string;
+                    body: string;
+                    created_at?: string;
+                    updated_at?: string;
+                };
+                Update: {
+                    title?: string;
+                    salt?: string;
+                    iv?: string;
+                    body?: string;
                 };
                 Relationships: [];
             };
@@ -411,7 +446,7 @@ export interface Database {
                     person_id: string;
                     actor_id: string | null;
                     kind: "task-given" | "task-done" | "bug-given" | "bug-fixed" | "project-added"
-                        | "login-shared" | "login-asked" | "made-admin" | "two-step-reset";
+                        | "made-admin" | "two-step-reset";
                     project_id: string | null;
                     item_id: string | null;
                     title: string;
@@ -419,20 +454,6 @@ export interface Database {
                     read_at: string | null;
                 };
                 Insert: never;
-                Update: { read_at?: string };
-                Relationships: [];
-            };
-            direct_messages: {
-                Row: {
-                    id: string;
-                    office_id: string;
-                    sender_id: string;
-                    recipient_id: string;
-                    text: string;
-                    created_at: string;
-                    read_at: string | null;
-                };
-                Insert: { sender_id: string; recipient_id: string; text: string };
                 Update: { read_at?: string };
                 Relationships: [];
             };
@@ -460,6 +481,7 @@ export interface Database {
                 Returns: undefined;
             };
             save_start_here: { Args: { project: string; words: string }; Returns: undefined };
+            save_chat_link: { Args: { project: string; link: string }; Returns: undefined };
             remove_office_member: { Args: { member_id: string; hand_over_to?: string | null }; Returns: undefined };
             leave_office: { Args: Record<string, never>; Returns: undefined };
             set_office_admin: { Args: { member_id: string; make_admin: boolean }; Returns: undefined };

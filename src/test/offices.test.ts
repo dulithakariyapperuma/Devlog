@@ -25,7 +25,6 @@ describe("private office spaces", () => {
         await addEntry(BEN, project);
         await addBug(ANA, project, BEN);
         await as(ANA, "insert into chat_messages (project_id, author_id, text) values ($1, $2, 'hi all')", [project, ANA]);
-        await as(ANA, "insert into direct_messages (sender_id, recipient_id, text) values ($1, $2, 'private')", [ANA, BEN]);
     });
 
     const tables = async () =>
@@ -42,7 +41,7 @@ describe("private office spaces", () => {
 
     it("hides every table from other offices and from signed-out visitors", async () => {
         const all = await tables();
-        expect(all.length).toBeGreaterThanOrEqual(21);
+        expect(all.length).toBeGreaterThanOrEqual(18);
         for (const { name, rls } of all) {
             expect(rls, `${name} has access rules switched on`).toBe(true);
             await expect(as(null, `select * from ${name}`), `${name} signed out`).rejects.toThrow(/permission denied/);
@@ -60,8 +59,6 @@ describe("private office spaces", () => {
             .rejects.toThrow(/row-level security/);
         await expect(as(ZOE, "insert into project_members values ($1, $2)", [project, ZOE])).rejects.toThrow(/permission denied/);
         await expect(saveProject(ZOE, project, { people: [ZOE] })).rejects.toThrow(/Only the project lead or an office admin/);
-        await expect(as(ZOE, "insert into direct_messages (sender_id, recipient_id, text) values ($1, $2, 'x')", [ZOE, ANA]))
-            .rejects.toThrow(/row-level security/);
         for (const table of ["projects", "solution_entries", "bug_reports"]) {
             expect(await as(ZOE, `delete from ${table} returning id`), table).toHaveLength(0);
         }
@@ -78,16 +75,18 @@ describe("private office spaces", () => {
         expect(await as(BEN, "update offices set name = 'x' returning id")).toHaveLength(0);
     });
 
-    it("keeps direct messages between the two people", async () => {
-        expect(await as(ANA, "select * from direct_messages")).toHaveLength(1);
-        expect(await as(BEN, "select * from direct_messages")).toHaveLength(1);
-        expect(await as(CAM, "select * from direct_messages")).toHaveLength(0);
-        await expect(as(CAM, "insert into direct_messages (sender_id, recipient_id, text) values ($1, $2, 'x')", [ANA, BEN]))
-            .rejects.toThrow(/row-level security/);
-        // Only the person who received a message can mark it as read.
-        expect(await as(ANA, "update direct_messages set read_at = now() returning id")).toHaveLength(0);
-        expect(await as(BEN, "update direct_messages set read_at = now() returning id")).toHaveLength(1);
-        await expect(as(BEN, "update direct_messages set text = 'changed'")).rejects.toThrow(/permission denied/);
+    it("keeps a locked note to the one person who wrote it", async () => {
+        const write = (who: string) => as(who,
+            "insert into locked_notes (project_id, title, salt, iv, body) values ($1, 'Mine', 'c2FsdA==', 'aXY=', 'Ym9keQ==')", [project]);
+        await write(BEN);
+        expect(await as(BEN, "select * from locked_notes")).toHaveLength(1);
+        expect(await as(CAM, "select * from locked_notes")).toHaveLength(0);
+        expect(await as(ANA, "select * from locked_notes")).toHaveLength(0);
+        expect(await as(ZOE, "select * from locked_notes")).toHaveLength(0);
+        // Nobody else can change it or take it away.
+        expect(await as(CAM, "update locked_notes set body = 'eA==' returning id")).toHaveLength(0);
+        expect(await as(ANA, "delete from locked_notes returning id")).toHaveLength(0);
+        await expect(write(ZOE)).rejects.toThrow(/row-level security/);
     });
 
     it("only lets admins invite, and refuses old or expired links", async () => {

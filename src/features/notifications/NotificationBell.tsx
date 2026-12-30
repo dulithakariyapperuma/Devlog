@@ -36,7 +36,7 @@ export default function NotificationBell() {
                     )}
                 </div>
                 {notifications.length === 0 ? (
-                    <p className="px-4 py-8 text-center text-sm text-muted-foreground">Nothing yet. You'll see it here when someone gives you a task, a bug or a login.</p>
+                    <p className="px-4 py-8 text-center text-sm text-muted-foreground">Nothing yet. You'll see it here when someone gives you a task or an issue.</p>
                 ) : (
                     <ul className="max-h-[60vh] overflow-y-auto divide-y divide-border/60">
                         {notifications.map((n) => {

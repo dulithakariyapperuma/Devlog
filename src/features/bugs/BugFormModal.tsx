@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useWorkspace } from "@/app/WorkspaceContext";
 import FormModal from "@/components/FormModal";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -6,6 +7,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import type { BugPriority, BugReport, BugSeverity, Project } from "@/data/mockData";
 import { useAuth } from "@/features/auth/AuthContext";
+import SeenBefore from "@/features/search/SeenBefore";
+import { bugsAsPast, notesAsPast } from "@/features/search/pastWork";
 import { PRIORITIES, SEVERITIES } from "./labels";
 
 const NOBODY = "nobody"; // the select can't hold an empty value
@@ -20,8 +23,14 @@ interface Props {
 
 export default function BugFormModal({ project, bug, onSubmit, onClose }: Props) {
     const { currentUser, allMembers } = useAuth();
+    const { bugs } = useWorkspace();
     // Only people who can open the project can be given its bugs.
     const people = allMembers.filter((m) => project.memberIds.includes(m.id));
+    // Bugs reported before, and the notes that may already hold the answer.
+    const past = useMemo(
+        () => [...bugsAsPast(bugs, project.id), ...notesAsPast(project.entries, project.id)],
+        [bugs, project.id, project.entries]
+    );
     const [title, setTitle] = useState(bug?.title ?? "");
     const [area, setArea] = useState(bug?.module ?? "");
     const [description, setDescription] = useState(bug?.description ?? "");
@@ -48,7 +57,7 @@ export default function BugFormModal({ project, bug, onSubmit, onClose }: Props)
 
     return (
         <FormModal
-            title={bug ? "Edit bug" : "Report a bug"} text={`Something that doesn't work in ${project.name}.`} action={bug ? "Save" : "Report bug"}
+            title={bug ? "Edit issue" : "Report an issue"} text={`Something that doesn't work in ${project.name}.`} action={bug ? "Save" : "Report issue"}
             disabled={!title.trim() || !area.trim() || !description.trim()} onSubmit={submit} onClose={onClose}
         >
             <div className="space-y-2">
@@ -63,6 +72,7 @@ export default function BugFormModal({ project, bug, onSubmit, onClose }: Props)
                 <Label htmlFor="bug-description">What happens?</Label>
                 <Textarea id="bug-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} />
             </div>
+            <SeenBefore draft={{ title, area, text: description }} past={past} excludeId={bug?.id} />
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="space-y-2">
                     <Label htmlFor="bug-severity">How bad is it?</Label>

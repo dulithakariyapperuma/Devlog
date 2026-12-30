@@ -1,5 +1,8 @@
 import type { ProjectLink } from "@/data/mockData";
-import { FileSpreadsheet, FileText, Figma, Folder, Github, Globe, ListTodo, Presentation, type LucideIcon } from "lucide-react";
+import {
+    FileSpreadsheet, FileText, Figma, Folder, Github, Globe, ListTodo,
+    Palette, PenTool, Presentation, Video, type LucideIcon,
+} from "lucide-react";
 
 export interface LinkKind {
     label: string;
@@ -47,7 +50,15 @@ export function linkKind(url: string): LinkKind {
             : { label: "Drive file", icon: FileText, isGoogle: true };
     }
     if (on(hostname, "github.com")) return { label: "GitHub", icon: Github };
-    if (on(hostname, "figma.com")) return { label: "Figma", icon: Figma };
+    if (on(hostname, "figma.com")) {
+        return pathname.startsWith("/board/")
+            ? { label: "FigJam board", icon: PenTool }
+            : { label: "Figma", icon: Figma };
+    }
+    if (on(hostname, "miro.com")) return { label: "Miro board", icon: PenTool };
+    if (on(hostname, "loom.com")) return { label: "Loom video", icon: Video };
+    if (on(hostname, "youtube.com") || hostname === "youtu.be") return { label: "YouTube", icon: Video };
+    if (on(hostname, "canva.com")) return { label: "Canva", icon: Palette };
     return { label: hostname.replace(/^www\./, ""), icon: Globe };
 }
 

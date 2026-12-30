@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { format } from "date-fns";
-import { Check, ChevronDown, Layers, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Layers, Link2, MoreHorizontal, Paperclip, Pencil, Trash2 } from "lucide-react";
 import { useWorkspace } from "@/app/WorkspaceContext";
 import ConfirmDelete from "@/components/ConfirmDelete";
 import LinkedText from "@/components/LinkedText";
@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { BugReport, BugStatus, Project } from "@/data/mockData";
 import { useAuth } from "@/features/auth/AuthContext";
+import LinkFormModal from "@/features/files/LinkFormModal";
+import LinkRow from "@/features/files/LinkRow";
 import BugFormModal from "./BugFormModal";
 import { PRIORITIES, SEVERITIES, STATUSES } from "./labels";
 
@@ -17,10 +19,13 @@ const badge = "rounded-full px-2.5 py-0.5 text-[11px] font-semibold";
 
 export default function BugCard({ bug, project, startsOpen }: { bug: BugReport; project: Project; startsOpen: boolean }) {
     const { everyone } = useAuth();
-    const { editBug, deleteBug } = useWorkspace();
+    const { editBug, deleteBug, links, addLink } = useWorkspace();
     const [open, setOpen] = useState(startsOpen);
     const [editing, setEditing] = useState(false);
     const [deleting, setDeleting] = useState(false);
+    const [attaching, setAttaching] = useState(false);
+    // Links added from this issue. They sit in Files too, with everything else.
+    const attached = links.filter((l) => l.issueId === bug.id);
     const reporter = everyone.find((m) => m.id === bug.reportedById);
     const assignee = everyone.find((m) => m.id === bug.assigneeId);
     const severity = SEVERITIES[bug.severity], status = STATUSES[bug.status], next = NEXT[bug.status];
@@ -56,7 +61,14 @@ export default function BugCard({ bug, project, startsOpen }: { bug: BugReport; 
                 </DropdownMenu>
             </div>
 
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground mt-1.5"><Layers className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">{bug.module}</span></p>
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground mt-1.5">
+                <Layers className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">{bug.module}</span>
+                {attached.length > 0 && (
+                    <span className="flex shrink-0 items-center gap-1" title={`${attached.length} link${attached.length === 1 ? "" : "s"} attached`}>
+                        · <Paperclip className="h-3.5 w-3.5" /> {attached.length}
+                    </span>
+                )}
+            </p>
             <LinkedText text={bug.description} className={`mt-3 text-muted-foreground ${open ? "" : "line-clamp-3"}`} />
 
             {open && (
@@ -67,6 +79,18 @@ export default function BugCard({ bug, project, startsOpen }: { bug: BugReport; 
                             <LinkedText text={text} className="text-muted-foreground" />
                         </section>
                     ))}
+                    <section className="rounded-xl bg-muted/50 p-3">
+                        <h3 className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                            <Paperclip className="h-3.5 w-3.5" /> Links
+                            {attached.length > 0 && <span className="font-normal text-muted-foreground">({attached.length})</span>}
+                        </h3>
+                        {attached.length === 0
+                            ? <p className="text-xs text-muted-foreground">Nothing attached yet. Add the screenshot, the log or the sheet.</p>
+                            : <ul className="-mx-2">{attached.map((link) => <li key={link.id}><LinkRow link={link} /></li>)}</ul>}
+                        <Button variant="ghost" size="sm" className="mt-1.5 h-7 gap-1.5 text-xs" onClick={() => setAttaching(true)}>
+                            <Link2 className="h-3.5 w-3.5" /> Attach a link
+                        </Button>
+                    </section>
                     <p className="text-xs text-muted-foreground">
                         Reported by {reporter?.name ?? "someone who left"} on {format(bug.timestamp, "d MMM yyyy")}. Last change {format(bug.updatedAt, "d MMM yyyy, h:mm a")}.
                     </p>
@@ -93,8 +117,12 @@ export default function BugCard({ bug, project, startsOpen }: { bug: BugReport; 
                     }}
                 />
             )}
+            <LinkFormModal
+                projectId={project.id} issueId={bug.id} open={attaching}
+                onOpenChange={setAttaching} onSubmit={addLink}
+            />
             <ConfirmDelete
-                open={deleting} onOpenChange={setDeleting} title="Delete this bug?"
+                open={deleting} onOpenChange={setDeleting} title="Delete this issue?"
                 text="This can't be undone. To keep a record of it, mark it as closed instead." onConfirm={() => deleteBug(bug.id)}
             />
         </li>

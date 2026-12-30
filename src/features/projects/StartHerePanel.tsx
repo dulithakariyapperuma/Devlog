@@ -27,7 +27,7 @@ export default function StartHerePanel({ project }: { project: Project }) {
                 >
                     <div className="space-y-2">
                         <Label htmlFor="start-here">Text</Label>
-                        <Textarea id="start-here" value={words} onChange={(e) => setWords(e.target.value)} rows={10} maxLength={20000} placeholder={"1. Get the code from https://github.com/…\n2. Run npm install, then npm run dev\n3. Ask for the staging login"} />
+                        <Textarea id="start-here" value={words} onChange={(e) => setWords(e.target.value)} rows={10} maxLength={20000} placeholder={"1. Get the code from https://github.com/…\n2. Run npm install, then npm run dev\n3. Ask the team for the staging access"} />
                         <p className="text-xs text-muted-foreground">Web addresses turn into links. Everyone on the project can read this, so passwords belong in Logins.</p>
                     </div>
                 </FormModal>

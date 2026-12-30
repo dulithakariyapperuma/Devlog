@@ -1,28 +1,29 @@
 import type { SolutionEntry } from "@/data/mockData";
 import SolutionCard from "./SolutionCard";
+import IssueMoment from "./IssueMoment";
+import { momentDone, type Moment } from "./history";
 import { format, isSameDay } from "date-fns";
 
 interface Props {
-  entries: SolutionEntry[];
+  /** The project's notes and issues together, newest first. */
+  moments: Moment[];
   startDate: Date;
   endDate?: Date;
   onEdit?: (entry: SolutionEntry) => void;
   onDelete?: (id: string) => void;
 }
 
-export default function Timeline({ entries, startDate, endDate, onEdit, onDelete }: Props) {
-  const sorted = [...entries].sort(
-    (a, b) => b.timestamp.getTime() - a.timestamp.getTime()
-  );
+export default function Timeline({ moments, startDate, endDate, onEdit, onDelete }: Props) {
+  const sorted = [...moments].sort((a, b) => b.at.getTime() - a.at.getTime());
 
-  // Group entries by date for date separator badges
-  const groupedByDate: { date: Date; entries: { entry: SolutionEntry; globalIndex: number }[] }[] = [];
-  sorted.forEach((entry, globalIndex) => {
+  // Group by date for date separator badges
+  const groupedByDate: { date: Date; moments: { moment: Moment; globalIndex: number }[] }[] = [];
+  sorted.forEach((moment, globalIndex) => {
     const last = groupedByDate[groupedByDate.length - 1];
-    if (last && isSameDay(last.date, entry.timestamp)) {
-      last.entries.push({ entry, globalIndex });
+    if (last && isSameDay(last.date, moment.at)) {
+      last.moments.push({ moment, globalIndex });
     } else {
-      groupedByDate.push({ date: entry.timestamp, entries: [{ entry, globalIndex }] });
+      groupedByDate.push({ date: moment.at, moments: [{ moment, globalIndex }] });
     }
   });
 
@@ -44,7 +45,7 @@ export default function Timeline({ entries, startDate, endDate, onEdit, onDelete
 
       {/* Groups */}
       <div className="space-y-0">
-        {groupedByDate.map(({ date, entries: groupEntries }) => (
+        {groupedByDate.map(({ date, moments: groupMoments }) => (
           <div key={date.toISOString()} className="mb-2">
             {/* Date separator badge */}
             <div className="relative flex justify-center z-10 mb-10">
@@ -53,30 +54,31 @@ export default function Timeline({ entries, startDate, endDate, onEdit, onDelete
               </div>
             </div>
 
-            {/* Entries for this day */}
+            {/* What happened on this day */}
             <div className="space-y-14">
-              {groupEntries.map(({ entry, globalIndex }) => {
+              {groupMoments.map(({ moment, globalIndex }) => {
                 const side = globalIndex % 2 === 0 ? "left" : "right";
+                const done = momentDone(moment);
                 return (
-                  <div key={entry.id} className="relative flex items-start">
+                  <div key={moment.id} className="relative flex items-start">
                     {/* Pulsing dot on line — mobile: left edge (~16px), desktop: center */}
                     <div className="absolute left-4 sm:left-1/2 top-5 -translate-x-1/2 z-20">
-                      <div className={`timeline-entry-dot ${entry.status === "resolved" ? "dot-resolved" : "dot-progress"}`}>
-                        <span className={`timeline-dot-ring ${entry.status === "resolved" ? "ring-resolved" : "ring-progress"}`} />
+                      <div className={`timeline-entry-dot ${done ? "dot-resolved" : "dot-progress"}`}>
+                        <span className={`timeline-dot-ring ${done ? "ring-resolved" : "ring-progress"}`} />
                       </div>
                     </div>
 
                     {/* Time label */}
                     {/* Mobile: always shown right of the dot */}
                     <div className="absolute top-3.5 left-10 text-[11px] font-semibold tracking-wide text-muted-foreground sm:hidden">
-                      {format(entry.timestamp, "h:mm a")}
+                      {format(moment.at, "h:mm a")}
                     </div>
                     {/* Desktop: alternating sides */}
                     <div className={`absolute top-3.5 text-[11px] font-semibold tracking-wide text-muted-foreground hidden sm:block ${side === "left"
                         ? "left-1/2 ml-6"
                         : "right-1/2 mr-6 text-right"
                       }`}>
-                      {format(entry.timestamp, "h:mm a")}
+                      {format(moment.at, "h:mm a")}
                     </div>
 
                     {/* Card container */}
@@ -92,13 +94,17 @@ export default function Timeline({ entries, startDate, endDate, onEdit, onDelete
                           : "left-[calc(50%+0.5rem)] from-timeline-dot/60 to-transparent"
                         }`} />
 
-                      <SolutionCard
-                        entry={entry}
-                        side={side}
-                        index={globalIndex}
-                        onEdit={onEdit}
-                        onDelete={onDelete}
-                      />
+                      {moment.kind === "note" ? (
+                        <SolutionCard
+                          entry={moment.entry}
+                          side={side}
+                          index={globalIndex}
+                          onEdit={onEdit}
+                          onDelete={onDelete}
+                        />
+                      ) : (
+                        <IssueMoment issue={moment.issue} side={side} />
+                      )}
                     </div>
                   </div>
                 );

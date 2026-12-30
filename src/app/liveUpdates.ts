@@ -2,8 +2,8 @@ import { onLive } from "@/lib/live";
 import { supabase } from "@/lib/supabase";
 
 /** The parts of the workspace, and which tables each one is read from. */
-export type Part = "projects" | "tasks" | "links" | "bugs" | "guides" | "logins" | "teams" | "notifications";
-export const ALL_PARTS: Part[] = ["projects", "tasks", "links", "bugs", "guides", "logins", "teams", "notifications"];
+export type Part = "projects" | "tasks" | "links" | "bugs" | "guides" | "teams" | "notifications";
+export const ALL_PARTS: Part[] = ["projects", "tasks", "links", "bugs", "guides", "teams", "notifications"];
 
 const TABLES: Record<string, Part[]> = {
     // Being added to a project, or taken off one, changes everything you can see.
@@ -16,9 +16,6 @@ const TABLES: Record<string, Part[]> = {
     links: ["links"],
     bug_reports: ["bugs"],
     guides: ["guides"],
-    // Deleting a login also takes it off the tasks that need it.
-    logins: ["logins", "tasks"],
-    login_access: ["logins"],
     teams: ["teams"],
     team_members: ["teams"],
     notifications: ["notifications"],
@@ -37,8 +34,8 @@ export function subscribeToWorkspace(
     const channel = supabase.channel("workspace");
     for (const [table, parts] of Object.entries(TABLES)) {
         channel.on("postgres_changes", { event: "*", schema: "public", table }, (payload) => {
-            const old = payload.old as { id?: string; project_id?: string; login_id?: string; team_id?: string };
-            if (payload.eventType !== "DELETE" || isKnown(old.id ?? old.project_id ?? old.login_id ?? old.team_id ?? "")) onChange(parts);
+            const old = payload.old as { id?: string; project_id?: string; team_id?: string };
+            if (payload.eventType !== "DELETE" || isKnown(old.id ?? old.project_id ?? old.team_id ?? "")) onChange(parts);
         });
     }
     onLive(channel, () => onChange(ALL_PARTS)).subscribe();

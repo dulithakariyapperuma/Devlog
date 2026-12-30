@@ -66,6 +66,7 @@ export async function getProjects(): Promise<Project[]> {
         memberIds: row.project_members.map((m) => m.member_id),
         leadIds: row.project_members.filter((m) => m.is_lead).map((m) => m.member_id),
         startHere: row.start_here,
+        chatLink: row.chat_link,
         entries: notesOf.get(row.id)!,
     }));
 }
@@ -86,6 +87,10 @@ export const saveProject = (project: Project): Promise<void> =>
 
 export const saveStartHere = (projectId: string, words: string): Promise<void> =>
     done(supabase.rpc("save_start_here", { project: projectId, words }));
+
+/** Where the team already talks, so nobody has to have DevLog open to be reached. */
+export const saveChatLink = (projectId: string, link: string): Promise<void> =>
+    done(supabase.rpc("save_chat_link", { project: projectId, link }));
 
 export const deleteProject = (id: string): Promise<void> =>
     done(supabase.from("projects").delete().eq("id", id));

@@ -5,18 +5,22 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ProjectLink } from "@/data/mockData";
 import { useAuth } from "@/features/auth/AuthContext";
+import LinkPreview from "./LinkPreview";
 import { cleanUrl, linkKind } from "./linkKind";
+import { canPreview } from "./preview";
 
 interface Props {
     /** Leave out to add a new link. */
     link?: ProjectLink;
     projectId: string;
+    /** Set when the link is being added from an issue, so it belongs to it. */
+    issueId?: string;
     open: boolean;
     onOpenChange: (open: boolean) => void;
     onSubmit: (link: ProjectLink) => void;
 }
 
-export default function LinkFormModal({ link, projectId, open, onOpenChange, onSubmit }: Props) {
+export default function LinkFormModal({ link, projectId, issueId, open, onOpenChange, onSubmit }: Props) {
     const { currentUser } = useAuth();
     const [address, setAddress] = useState("");
     const [title, setTitle] = useState("");
@@ -42,6 +46,7 @@ export default function LinkFormModal({ link, projectId, open, onOpenChange, onS
             url,
             pinned: link?.pinned ?? false,
             addedById: link?.addedById ?? currentUser?.id,
+            issueId: link?.issueId ?? issueId,
             createdAt: link?.createdAt ?? new Date(),
         });
         onOpenChange(false);
@@ -52,7 +57,10 @@ export default function LinkFormModal({ link, projectId, open, onOpenChange, onS
             <DialogContent className="sm:max-w-md">
                 <DialogHeader>
                     <DialogTitle>{link ? "Edit link" : "Add a file or link"}</DialogTitle>
-                    <DialogDescription>Google Docs and Sheets, Drive folders, GitHub, Figma or any other page.</DialogDescription>
+                    <DialogDescription>
+                        Google Docs, Sheets and Slides, Drive folders, Figma and Miro boards, GitHub or any other page.
+                        Most of these are shown right here in DevLog.
+                    </DialogDescription>
                 </DialogHeader>
                 <form onSubmit={handleSubmit} className="space-y-4">
                     <div className="space-y-2">
@@ -65,6 +73,9 @@ export default function LinkFormModal({ link, projectId, open, onOpenChange, onS
                                 <kind.icon className="h-3.5 w-3.5 text-primary shrink-0" />
                                 <span>{kind.label}{kind.isGoogle && ". Share it in Google too, so the team can open it."}</span>
                             </p>
+                        )}
+                        {url && canPreview(url) && (
+                            <LinkPreview url={url} title={title.trim() || kind?.label || "Preview"} className="mt-2 h-56" fill />
                         )}
                     </div>
                     <div className="space-y-2">

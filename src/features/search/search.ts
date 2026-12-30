@@ -1,4 +1,4 @@
-import type { Guide, Login, Project, ProjectLink, Task } from "@/data/mockData";
+import type { Guide, Project, ProjectLink, Task } from "@/data/mockData";
 
 export interface Result {
     id: string;
@@ -14,7 +14,6 @@ export interface Result {
 interface Everything {
     projects: Project[];
     tasks: Task[];
-    logins: Login[];
     links: ProjectLink[];
     guides: Guide[];
 }
@@ -23,7 +22,7 @@ interface Everything {
  * Finds everything that contains every word, in any order. Logins are found by
  * their name and address. Their usernames and passwords aren't in the browser.
  */
-export function searchAll(query: string, { projects, tasks, logins, links, guides }: Everything): Result[] {
+export function searchAll(query: string, { projects, tasks, links, guides }: Everything): Result[] {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (words.length === 0) return [];
     const matches = (...texts: (string | undefined)[]) => {
@@ -34,9 +33,6 @@ export function searchAll(query: string, { projects, tasks, logins, links, guide
     return [
         ...tasks.filter((t) => matches(t.title, t.details, ...t.steps.map((s) => s.text))).map((t): Result => ({
             id: t.id, kind: "Task", title: t.title, text: t.details || t.steps.map((s) => s.text).join(", "), projectId: t.projectId, to: `/tasks/${t.id}`,
-        })),
-        ...logins.filter((l) => words.every((w) => /^(logins?|passwords?)$/.test(w) || `${l.name} ${l.url}`.toLowerCase().includes(w))).map((l): Result => ({
-            id: l.id, kind: "Login", title: l.name, text: l.url, projectId: l.projectId, to: `/projects/${l.projectId}/logins?login=${l.id}`,
         })),
         ...links.filter((l) => matches(l.title, l.url)).map((l): Result => ({
             id: l.id, kind: "File", title: l.title, text: l.url, projectId: l.projectId, to: l.url, isExternal: true,

@@ -31,7 +31,7 @@ export default function OverviewTab({ project, onAdd, onEdit }: Props) {
     const workspace = useWorkspace();
     const here = <T extends { projectId: string }>(list: T[]) => list.filter((x) => x.projectId === project.id);
     const tasks = here(workspace.tasks), links = here(workspace.links).sort(pinnedFirst), bugs = here(workspace.bugs);
-    const guides = here(workspace.guides), logins = here(workspace.logins);
+    const guides = here(workspace.guides);
 
     const open = tasks.filter((t) => t.status !== "done").sort(byDueDate);
     const people = allMembers
@@ -57,7 +57,7 @@ export default function OverviewTab({ project, onAdd, onEdit }: Props) {
                 </Panel>
 
                 <Panel title="What changed">
-                    <RecentChanges changes={recentChanges({ projects: [project], tasks, links, bugs, guides, logins }, 6)} />
+                    <RecentChanges changes={recentChanges({ projects: [project], tasks, links, bugs, guides }, 6)} />
                 </Panel>
             </div>
 

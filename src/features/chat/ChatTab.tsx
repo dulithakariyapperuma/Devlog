@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import type { Project } from "@/data/mockData";
 import { useChat } from "./ChatContext";
 import ChatThread from "./ChatThread";
+import TeamChatLink from "./TeamChatLink";
 
 /** The project's group chat. */
 export default function ChatTab({ project }: { project: Project }) {
@@ -17,7 +18,9 @@ export default function ChatTab({ project }: { project: Project }) {
 
     if (!currentUser) return null;
     return (
-        <section className="glass-card rounded-2xl overflow-hidden max-w-3xl">
+        <div className="max-w-3xl space-y-4">
+        <TeamChatLink project={project} />
+        <section className="glass-card rounded-2xl overflow-hidden">
             <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-border/60">
                 <p className="text-sm text-muted-foreground">Everyone on this project can read this. Passwords belong in Logins, not here.</p>
                 <Button variant="ghost" size="sm" className="gap-2 shrink-0" aria-label="Keep the chat open in a window" onClick={() => openGroupChat(project)}>
@@ -33,5 +36,6 @@ export default function ChatTab({ project }: { project: Project }) {
                 className="h-[50vh]"
             />
         </section>
+        </div>
     );
 }

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,20 +8,30 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { SolutionEntry } from "@/data/mockData";
 import { useAuth } from "@/features/auth/AuthContext";
 import { useWorkspace } from "@/app/WorkspaceContext";
+import SeenBefore from "@/features/search/SeenBefore";
+import { bugsAsPast, notesAsPast } from "@/features/search/pastWork";
 
 interface Props {
   /** Leave out to write a new note. */
   entry?: SolutionEntry;
+  /** The project the note belongs to, so DevLog can point at what it repeats. */
+  projectId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (entry: SolutionEntry) => void;
 }
 
-export default function EntryFormModal({ entry, open, onOpenChange, onSubmit }: Props) {
+export default function EntryFormModal({ entry, projectId, open, onOpenChange, onSubmit }: Props) {
   const { currentUser } = useAuth();
-  const { projects } = useWorkspace();
+  const { projects, bugs } = useWorkspace();
   // Suggest the areas the team already uses, so names stay the same.
   const areas = [...new Set(projects.flatMap((p) => p.entries.map((e) => e.module)))].sort();
+  // What this project already wrote down, to catch a fix being written twice.
+  const past = useMemo(() => {
+    if (!projectId) return [];
+    const mine = projects.find((p) => p.id === projectId);
+    return [...bugsAsPast(bugs, projectId), ...notesAsPast(mine?.entries ?? [], projectId)];
+  }, [projectId, projects, bugs]);
 
   const [status, setStatus] = useState<"resolved" | "in-progress">("resolved");
   const [title, setTitle] = useState("");
@@ -112,6 +122,8 @@ export default function EntryFormModal({ entry, open, onOpenChange, onSubmit }: 
             <Label htmlFor="note-error">Error message <span className="text-muted-foreground font-normal">(optional)</span></Label>
             <Input id="note-error" value={errorMessage} onChange={(e) => setErrorMessage(e.target.value)} placeholder="Paste the error message" />
           </div>
+
+          <SeenBefore draft={{ title, area: module, text: `${errorMessage} ${explanation}` }} past={past} excludeId={entry?.id} />
 
           <div className="space-y-2">
             <Label htmlFor="note-text">Explanation</Label>

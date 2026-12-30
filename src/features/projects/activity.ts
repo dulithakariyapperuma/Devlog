@@ -1,4 +1,4 @@
-import type { BugReport, Guide, Login, Project, ProjectLink, Task } from "@/data/mockData";
+import type { BugReport, Guide, Project, ProjectLink, Task } from "@/data/mockData";
 
 export interface Change {
     id: string;
@@ -17,11 +17,10 @@ interface Workspace {
     links: ProjectLink[];
     bugs: BugReport[];
     guides: Guide[];
-    logins: Login[];
 }
 
 /** What happened lately, newest first. */
-export function recentChanges({ projects, tasks, links, bugs, guides, logins }: Workspace, limit: number): Change[] {
+export function recentChanges({ projects, tasks, links, bugs, guides }: Workspace, limit: number): Change[] {
     const notes = projects.flatMap((p) => p.entries.map((e): Change => ({
         id: e.id, at: e.timestamp, whoId: e.author.id, what: "wrote", title: e.title,
         projectId: p.id, to: `/projects/${p.id}/notes?note=${e.id}`,
@@ -36,15 +35,12 @@ export function recentChanges({ projects, tasks, links, bugs, guides, logins }: 
         id: l.id, at: l.createdAt, whoId: l.addedById, what: "added the link", title: l.title, projectId: l.projectId, to: `/projects/${l.projectId}/files`,
     }));
     const reports = bugs.map((b): Change => ({
-        id: b.id, at: b.timestamp, whoId: b.reportedById, what: "reported the bug", title: b.title, projectId: b.projectId, to: `/projects/${b.projectId}/bugs?bug=${b.id}`,
+        id: b.id, at: b.timestamp, whoId: b.reportedById, what: "reported the issue", title: b.title, projectId: b.projectId, to: `/projects/${b.projectId}/issues?issue=${b.id}`,
     }));
     const newGuides = guides.map((g): Change => ({
         id: g.id, at: g.createdAt, whoId: g.createdById, what: "wrote the guide", title: g.title, projectId: g.projectId, to: `/projects/${g.projectId}/notes?guide=${g.id}`,
     }));
-    const newLogins = logins.map((l): Change => ({
-        id: l.id, at: l.createdAt, whoId: l.createdById, what: "added the login", title: l.name, projectId: l.projectId, to: `/projects/${l.projectId}/logins?login=${l.id}`,
-    }));
-    return [...notes, ...taskChanges, ...files, ...reports, ...newGuides, ...newLogins]
+    return [...notes, ...taskChanges, ...files, ...reports, ...newGuides]
         .sort((a, b) => b.at.getTime() - a.at.getTime())
         .slice(0, limit);
 }

@@ -1,5 +1,4 @@
-import { initialProjects, teamMembers, type Guide, type Login, type Task } from "@/data/mockData";
-import { canOpenLogin, changeText, isDueSoon, makePassword } from "@/features/logins/access";
+import { initialProjects, teamMembers, type Guide, type Task } from "@/data/mockData";
 import { changed, loadAll } from "@/lib/db";
 import { messageOf } from "@/lib/errors";
 import { cleanUrl, linkKind } from "@/features/files/linkKind";
@@ -87,15 +86,11 @@ describe("tasks", () => {
 });
 
 const guide: Guide = { id: "g1", projectId: "proj-2", title: "Release", details: "", steps: ["Tag the version"], createdAt: new Date("2027-01-02T10:00") };
-const login: Login = {
-    id: "s1", projectId: "proj-2", name: "Staging server", url: "https://staging.example.com", kind: "staging", forEveryone: false,
-    personIds: ["1"], changeReason: "", passwordChangedAt: new Date("2027-01-01T10:00"), createdAt: new Date("2027-01-01T10:00"),
-};
 
 describe("finding things", () => {
     const project = { ...initialProjects[1], entries: [] };
     const links = [{ id: "l1", projectId: "proj-2", title: "Client brief", url: "https://docs.google.com/document/d/1", pinned: false, createdAt: new Date("2027-01-03T10:00") }];
-    const workspace = { projects: [project], tasks: [task], links, bugs: [], guides: [guide], logins: [login] };
+    const workspace = { projects: [project], tasks: [task], links, bugs: [], guides: [guide] };
 
     it("needs every word, in any order, and looks inside steps", () => {
         expect(searchAll("certificate renew", workspace).map((r) => r.to)).toEqual(["/tasks/t1"]);
@@ -103,42 +98,14 @@ describe("finding things", () => {
         expect(searchAll("brief", workspace)[0]).toMatchObject({ kind: "File", isExternal: true });
         expect(searchAll("certificate brief", workspace)).toHaveLength(0);
         expect(searchAll("  ", workspace)).toHaveLength(0);
-        expect(searchAll("staging password", workspace).map((r) => r.to)).toEqual(["/projects/proj-2/logins?login=s1"]);
         expect(searchAll("tag version", workspace).map((r) => r.kind)).toEqual(["Guide"]);
     });
 
     it("lists the newest changes first, with who did them", () => {
         expect(recentChanges(workspace, 10).map((c) => [c.what, c.whoId])).toEqual([
-            ["added the link", undefined], ["finished the step", "3"], ["wrote the guide", undefined], ["added the task", "1"], ["added the login", undefined],
+            ["added the link", undefined], ["finished the step", "3"], ["wrote the guide", undefined], ["added the task", "1"],
         ]);
         expect(recentChanges(workspace, 1)).toHaveLength(1);
-    });
-});
-
-describe("logins", () => {
-    const project = { ...initialProjects[1], id: "proj-2", memberIds: ["1", "3"] };
-
-    it("open for the people on the list, or for everyone on the project", () => {
-        expect(canOpenLogin(login, "1", [project])).toBe(true);
-        expect(canOpenLogin(login, "3", [project])).toBe(false);
-        expect(canOpenLogin({ ...login, forEveryone: true }, "3", [project])).toBe(true);
-        expect(canOpenLogin({ ...login, forEveryone: true }, "2", [project])).toBe(false); // an admin who is not on it
-    });
-
-    it("remind two weeks before the password should change", () => {
-        const now = new Date("2027-01-10T12:00");
-        const due = (changeBy?: string) => isDueSoon({ ...login, changeBy }, now);
-        expect([due(), due("2027-01-25"), due("2027-01-24"), due("2027-01-09")]).toEqual([false, false, true, true]);
-        expect(changeText({ ...login, changeBy: "2027-01-11" }, now)).toBe("The password should change in 1 day.");
-        expect(changeText({ ...login, changeBy: "2027-01-10" }, now)).toBe("The password should change today.");
-        expect(changeText({ ...login, changeBy: "2027-01-08" }, now)).toBe("The password should have changed 2 days ago.");
-        expect(changeText({ ...login, changeBy: "2027-01-08", changeReason: "Cam left." }, now)).toBe("Cam left.");
-    });
-
-    it("get strong passwords", () => {
-        const made = Array.from({ length: 50 }, () => makePassword());
-        expect(new Set(made).size).toBe(50);
-        expect(made.every((p) => p.length === 20)).toBe(true);
     });
 });
 

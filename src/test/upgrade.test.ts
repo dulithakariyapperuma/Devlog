@@ -1,11 +1,11 @@
 // @vitest-environment node
 //
 // Runs the newest database file on a database that people already use.
-import { ANA, BEN, CAM, as, asWithCode, db, fillOffices, migrations, saveProject, startDatabase, uuid } from "./database";
+import { ANA, BEN, CAM, as, db, fillOffices, migrations, saveProject, startDatabase, uuid } from "./database";
 
-const PORTAL = uuid(100), TASK = uuid(200), LINK = uuid(300), BUG = uuid(500), LOGIN = uuid(600);
+const PORTAL = uuid(100), TASK = uuid(200), LINK = uuid(300), BUG = uuid(500);
 
-it("adds logins and guides without losing anyone's work or access", async () => {
+it("upgrades a database people already use without losing their work", async () => {
     await startDatabase(4);
     await fillOffices();
     await saveProject(ANA, PORTAL, { leads: [BEN], people: [CAM] });
@@ -27,11 +27,20 @@ it("adds logins and guides without losing anyone's work or access", async () => 
     expect(await as(ANA, "select user_id from office_members where is_admin")).toEqual([{ user_id: ANA }]);
     expect(await as(CAM, "select id from notifications")).toHaveLength(0); // no old news
 
+    // The password store and one-to-one chat were taken out along the way.
+    const gone = await as(ANA, `select table_name from information_schema.tables
+                                where table_schema = 'public'
+                                  and table_name in ('logins', 'login_access', 'login_history', 'direct_messages')`);
+    expect(gone).toEqual([]);
+
     // And the new parts work with the old work.
     await as(CAM, "update task_steps set done = true");
-    await asWithCode(BEN, "select save_login($1, $2, 'Server', '', 'live', null, $3)", [LOGIN, PORTAL, JSON.stringify({ username: "u", password: "p", notes: "" })]);
-    await as(BEN, "insert into task_needs (task_id, project_id, login_id) values ($1, $2, $3)", [TASK, PORTAL, LOGIN]);
-    expect(await as(CAM, "select name from logins")).toEqual([{ name: "Server" }]);
+    await as(BEN, "insert into locked_notes (project_id, title, salt, iv, body) values ($1, 'Mine', 'c2FsdA==', 'aXY=', 'Ym9keQ==')", [PORTAL]);
+    expect(await as(BEN, "select title from locked_notes")).toEqual([{ title: "Mine" }]);
+    expect(await as(CAM, "select title from locked_notes")).toEqual([]);
+    await as(BEN, "select save_chat_link($1, 'https://chat.google.com/room/A')", [PORTAL]);
+
+    // Handing over still works now that it no longer touches passwords.
     await as(ANA, "select remove_office_member($1, $2)", [CAM, BEN]);
     expect(await as(BEN, "select assignee_id from tasks")).toEqual([{ assignee_id: BEN }]);
     await db.close();

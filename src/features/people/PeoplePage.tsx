@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { FolderKanban, MessageCircle, MoreHorizontal, Pencil, ShieldCheck, ShieldOff, UserMinus, UserPlus } from "lucide-react";
+import { FolderKanban, MoreHorizontal, Pencil, ShieldCheck, ShieldOff, UserMinus, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { useWorkspace } from "@/app/WorkspaceContext";
 import ConfirmDelete from "@/components/ConfirmDelete";
@@ -11,7 +11,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import type { TeamMember } from "@/data/mockData";
 import { useAuth } from "@/features/auth/AuthContext";
 import { resetTwoStep } from "@/features/auth/officeService";
-import { useChat } from "@/features/chat/ChatContext";
 import { usePageTitle } from "@/hooks/use-page-title";
 import { messageOf } from "@/lib/errors";
 import { isSupabaseConfigured } from "@/lib/supabase";
@@ -20,7 +19,6 @@ import RemovePersonModal from "./RemovePersonModal";
 /** Everyone in the office, and the projects you share with them. */
 export default function PeoplePage() {
     const { currentUser, office, allMembers, online, hasTwoStep, setAdmin } = useAuth();
-    const { openDM } = useChat();
     const { projects, teams } = useWorkspace();
     const [teamId, setTeamId] = useState("all");
     const [removing, setRemoving] = useState<TeamMember | null>(null);
@@ -110,11 +108,13 @@ export default function PeoplePage() {
                                     )}
                             </div>
 
-                            <div className="mt-4">
-                                {isMe
-                                    ? <Button asChild variant="outline" size="sm" className="gap-2"><Link to="/account"><Pencil className="h-4 w-4" /> Edit your account</Link></Button>
-                                    : <Button variant="outline" size="sm" className="gap-2" onClick={() => openDM(member.id)}><MessageCircle className="h-4 w-4" /> Message</Button>}
-                            </div>
+                            {isMe && (
+                                <div className="mt-4">
+                                    <Button asChild variant="outline" size="sm" className="gap-2">
+                                        <Link to="/account"><Pencil className="h-4 w-4" /> Edit your account</Link>
+                                    </Button>
+                                </div>
+                            )}
                         </li>
                     );
                 })}

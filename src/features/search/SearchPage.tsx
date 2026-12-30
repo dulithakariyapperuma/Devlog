@@ -46,7 +46,7 @@ export default function SearchPage() {
                     aria-label="Search"
                     value={query}
                     onChange={(e) => setParams(e.target.value ? { q: e.target.value } : {}, { replace: true })}
-                    placeholder="Find tasks, logins, files and notes"
+                    placeholder="Find tasks, files, notes and issues"
                     className="w-full min-w-0 pl-12 pr-5 py-4 text-base bg-card/70 border border-border rounded-2xl focus:outline-none focus:ring-2 focus:ring-primary/30 text-foreground placeholder:text-muted-foreground"
                 />
             </div>

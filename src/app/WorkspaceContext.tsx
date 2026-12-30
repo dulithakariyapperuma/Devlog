@@ -2,8 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { format } from "date-fns";
 import { toast } from "sonner";
 import {
-    demoSecrets, initialBugReports, initialGuides, initialLinks, initialLogins, initialNotifications, initialProjects, initialTasks, initialTeams,
-    type BugReport, type Guide, type Login, type LoginSecret, type Notification, type Project, type ProjectLink,
+    initialBugReports, initialGuides, initialLinks, initialNotifications, initialProjects, initialTasks, initialTeams,
+    type BugReport, type Guide, type Notification, type Project, type ProjectLink,
     type SolutionEntry, type Task, type TaskNeed, type TaskStep, type Team,
 } from "@/data/mockData";
 import { useAuth } from "@/features/auth/AuthContext";
@@ -16,8 +16,6 @@ import { newSteps } from "@/features/tasks/steps";
 import * as linkApi from "@/features/files/linkService";
 import * as bugApi from "@/features/bugs/bugService";
 import * as guideApi from "@/features/guides/guideService";
-import * as loginApi from "@/features/logins/loginService";
-import { canOpenLogin } from "@/features/logins/access";
 import * as teamApi from "@/features/teams/teamService";
 import * as notificationApi from "@/features/notifications/notificationService";
 import { ALL_PARTS, subscribeToWorkspace, type Part } from "./liveUpdates";
@@ -28,15 +26,14 @@ interface WorkspaceData {
     links: ProjectLink[];
     bugs: BugReport[];
     guides: Guide[];
-    logins: Login[];
     teams: Team[];
     notifications: Notification[];
 }
 
-const EMPTY: WorkspaceData = { projects: [], tasks: [], links: [], bugs: [], guides: [], logins: [], teams: [], notifications: [] };
+const EMPTY: WorkspaceData = { projects: [], tasks: [], links: [], bugs: [], guides: [], teams: [], notifications: [] };
 const DEMO: WorkspaceData = {
     projects: initialProjects, tasks: initialTasks, links: initialLinks, bugs: initialBugReports,
-    guides: initialGuides, logins: initialLogins, teams: initialTeams, notifications: initialNotifications,
+    guides: initialGuides, teams: initialTeams, notifications: initialNotifications,
 };
 
 const LOAD: { [P in Part]: () => Promise<WorkspaceData[P]> } = {
@@ -45,7 +42,6 @@ const LOAD: { [P in Part]: () => Promise<WorkspaceData[P]> } = {
     links: linkApi.getLinks,
     bugs: bugApi.getBugReports,
     guides: guideApi.getGuides,
-    logins: loginApi.getLogins,
     teams: teamApi.getTeams,
     notifications: notificationApi.getNotifications,
 };
@@ -126,8 +122,8 @@ function useWorkspaceData() {
         const changed = new Set<Part>();
         let timer: ReturnType<typeof setTimeout>;
         const isKnown = (id: string) => {
-            const { projects, tasks, links, bugs, guides, logins, teams, notifications } = dataRef.current;
-            return [...projects, ...tasks, ...links, ...bugs, ...guides, ...logins, ...teams, ...notifications].some((x) => x.id === id)
+            const { projects, tasks, links, bugs, guides, teams, notifications } = dataRef.current;
+            return [...projects, ...tasks, ...links, ...bugs, ...guides, ...teams, ...notifications].some((x) => x.id === id)
                 || projects.some((p) => p.entries.some((e) => e.id === id))
                 || tasks.some((t) => t.steps.some((s) => s.id === id) || t.needs.some((n) => n.id === id));
         };
@@ -186,13 +182,16 @@ function useWorkspaceData() {
             links: d.links.filter((l) => l.projectId !== id),
             bugs: d.bugs.filter((b) => b.projectId !== id),
             guides: d.guides.filter((g) => g.projectId !== id),
-            logins: d.logins.filter((l) => l.projectId !== id),
             notifications: d.notifications.filter((n) => n.projectId !== id),
         }), () => projectApi.deleteProject(id));
 
     const saveStartHere = (id: string, words: string): Saved =>
         change("save the text", (d) => ({ ...d, projects: editOne(d.projects, id, (p) => ({ ...p, startHere: words })) }),
             () => projectApi.saveStartHere(id, words));
+
+    const saveChatLink = (id: string, link: string): Saved =>
+        change("save the chat link", (d) => ({ ...d, projects: editOne(d.projects, id, (p) => ({ ...p, chatLink: link })) }),
+            () => projectApi.saveChatLink(id, link));
 
     // ── Notes ────────────────────────────────────────────────────────────────
     const editNotes = (projectId: string, edit: (notes: SolutionEntry[]) => SolutionEntry[]) => (d: WorkspaceData) =>
@@ -301,68 +300,6 @@ function useWorkspaceData() {
     const deleteGuide = (id: string): Saved =>
         change("delete the guide", (d) => ({ ...d, guides: without(d.guides, id) }), () => guideApi.deleteGuide(id));
 
-    // ── Logins ───────────────────────────────────────────────────────────────
-    // These wait for the database, because it may say no. They throw when it does,
-    // so the form can show why and nothing you typed is lost.
-    const demoEvents = useRef<Record<string, loginApi.LoginEvent[]>>({});
-    const demoRemember = (loginId: string, action: loginApi.LoginEvent["action"], aboutId?: string) => {
-        const event = { id: crypto.randomUUID(), action, personId: myId, aboutId, at: new Date() };
-        demoEvents.current[loginId] = [event, ...(demoEvents.current[loginId] ?? [])];
-    };
-
-    const saveLogin = async (login: Login, secret: LoginSecret): Promise<void> => {
-        if (isSupabaseConfigured) {
-            await loginApi.saveLogin(login, secret);
-            return refresh(["logins"]).catch(() => { /* it is saved */ });
-        }
-        const before = data.logins.find((l) => l.id === login.id);
-        const isNew = demoSecrets[login.id]?.password !== secret.password;
-        demoSecrets[login.id] = secret;
-        demoRemember(login.id, before ? "changed" : "created");
-        update((d) => ({
-            ...d,
-            logins: put(d.logins, {
-                ...login,
-                personIds: before ? before.personIds : [...new Set([...login.personIds, myId])],
-                forEveryone: before ? before.forEveryone : login.forEveryone,
-                passwordChangedAt: isNew ? new Date() : login.passwordChangedAt,
-                changeReason: isNew ? "" : login.changeReason,
-            }),
-        }));
-    };
-
-    const setLoginPeople = async (login: Login, everyoneCan: boolean, personIds: string[]): Promise<void> => {
-        if (isSupabaseConfigured) {
-            await loginApi.setLoginPeople(login.id, everyoneCan, personIds);
-            return refresh(["logins"]).catch(() => { /* it is saved */ });
-        }
-        personIds.filter((id) => !login.personIds.includes(id)).forEach((id) => demoRemember(login.id, "shared", id));
-        login.personIds.filter((id) => !personIds.includes(id)).forEach((id) => demoRemember(login.id, "unshared", id));
-        update((d) => ({ ...d, logins: editOne(d.logins, login.id, (l) => ({ ...l, forEveryone: everyoneCan, personIds })) }));
-    };
-
-    const openLogin = async (login: Login): Promise<LoginSecret> => {
-        if (isSupabaseConfigured) return loginApi.openLogin(login.id);
-        demoRemember(login.id, "opened");
-        return demoSecrets[login.id];
-    };
-
-    const getLoginHistory = async (login: Login): Promise<loginApi.LoginEvent[]> =>
-        isSupabaseConfigured ? loginApi.getLoginHistory(login.id) : demoEvents.current[login.id] ?? [];
-
-    const askForLogin = async (login: Login): Promise<void> => {
-        if (isSupabaseConfigured) await loginApi.askForLogin(login.id);
-    };
-
-    const deleteLogin = (id: string): Saved =>
-        change("delete the login", (d) => ({
-            ...d,
-            logins: without(d.logins, id),
-            tasks: d.tasks.map((t) => ({ ...t, needs: t.needs.filter((n) => n.loginId !== id) })),
-        }), () => loginApi.deleteLogin(id));
-
-    /** Whether this person can open it, without asking the database. */
-    const canOpen = (login: Login) => canOpenLogin(login, myId, visible.projects);
 
     // ── Teams ────────────────────────────────────────────────────────────────
     const saveTeam = (team: Team): Saved =>
@@ -398,9 +335,6 @@ function useWorkspaceData() {
             })),
             tasks: d.tasks.map((t) => (t.assigneeId === personId && t.status !== "done" ? { ...t, assigneeId: handOverTo } : t)),
             bugs: d.bugs.map((b) => (b.assigneeId === personId ? { ...b, assigneeId: handOverTo } : b)),
-            logins: d.logins.map((l) => (l.personIds.includes(personId)
-                ? { ...l, personIds: l.personIds.filter((id) => id !== personId), changeBy: today, changeReason: `${name} left the office and knows this password.` }
-                : l)),
             teams: d.teams.map((t) => ({ ...t, personIds: t.personIds.filter((id) => id !== personId) })),
         }));
     };
@@ -436,7 +370,7 @@ function useWorkspaceData() {
         return {
             projects, teams: data.teams, notifications: data.notifications,
             tasks: inOpen(data.tasks), links: inOpen(data.links), bugs: inOpen(data.bugs),
-            guides: inOpen(data.guides), logins: inOpen(data.logins),
+            guides: inOpen(data.guides),
         };
     }, [data, everyone, currentUser?.isAdmin, myId]);
 
@@ -445,13 +379,12 @@ function useWorkspaceData() {
 
     return {
         ...visible, loading, loadError, refresh, canManage,
-        saveProject, deleteProject, saveStartHere,
+        saveProject, deleteProject, saveStartHere, saveChatLink,
         addNote, editNote, deleteNote,
         addTask, editTask, deleteTask, addSteps, renameStep, tickStep, moveStep, deleteStep, addNeed, removeNeed,
         addLink, editLink, deleteLink,
         addBug, editBug, deleteBug,
         addGuide, editGuide, deleteGuide,
-        saveLogin, setLoginPeople, openLogin, getLoginHistory, askForLogin, deleteLogin, canOpen,
         saveTeam, deleteTeam, markRead, loadAgain, personLeft,
     };
 }

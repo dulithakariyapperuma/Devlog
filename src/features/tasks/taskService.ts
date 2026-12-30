@@ -41,7 +41,6 @@ const rowToTask = (row: TaskRow): Task => ({
         id: need.id,
         linkId: need.link_id ?? undefined,
         entryId: need.entry_id ?? undefined,
-        loginId: need.login_id ?? undefined,
     })),
 });
 
@@ -102,7 +101,6 @@ export const addNeed = (task: Task, need: TaskNeed): Promise<void> =>
         project_id: task.projectId,
         link_id: need.linkId ?? null,
         entry_id: need.entryId ?? null,
-        login_id: need.loginId ?? null,
     }));
 
 export const removeNeed = (id: string): Promise<void> =>

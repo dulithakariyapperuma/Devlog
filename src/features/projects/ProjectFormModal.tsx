@@ -78,6 +78,7 @@ export default function ProjectFormModal({ project, open, onOpenChange, onSubmit
             startDate: parseISO(startDate),
             endDate: endDate ? parseISO(endDate) : undefined,
             entries: project?.entries ?? [],
+            chatLink: project?.chatLink ?? "",
             memberIds,
             leadIds,
             startHere: project?.startHere ?? "",
